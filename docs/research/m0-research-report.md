@@ -5,6 +5,8 @@
 > **Decisions (approved 2026-12-20):** Q1: build an independent, minimal alternative; crate name **`adkit`**. Q2: core execution model first, ADK 2.0 graph workflows later (M10). Q3: shared session lock, never held across `.await`. Q4: commits use the GitHub noreply address. Q5: edition 2024, MSRV 1.85.
 >
 > **Deviation found during M1:** event timestamps differ across the official SDKs (Python: float seconds; TypeScript: milliseconds; Go: RFC 3339 string). adkit follows ADK Python (float seconds).
+>
+> **Finding during M2:** ADK Go sends function parameters to Gemini as `parametersJsonSchema` (standard JSON Schema), not the OpenAPI-subset `parameters` field. adkit does the same, so the schemars-to-Gemini schema adapter planned in sections 6.1 and 11 is not needed; `schemars` moves to M3 with function tools. Streamed function-call arguments (`partialArgs`) are not yet handled.
 
 **Labels used throughout**
 

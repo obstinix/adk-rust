@@ -15,15 +15,15 @@ translated from Python.
 
 ## Status
 
-**Pre-release, milestone M1 of 12.** Not on crates.io yet. Nothing here is a
+**Pre-release, milestone M2 of 12.** Not on crates.io yet. Nothing here is a
 stable API.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Research and architecture ([report](docs/research/m0-research-report.md)) | done |
-| M1 | Content types, events, scoped state, session service | **done** |
-| M2 | Model trait and Gemini client | next |
-| M3 | LLM agent, function tools, runner | planned |
+| M1 | Content types, events, scoped state, session service | done |
+| M2 | Model trait and Gemini client | **done** |
+| M3 | LLM agent, function tools, runner | next |
 | M4 | Sequential and custom agents → v0.1.0 | planned |
 
 ## What works today
@@ -34,7 +34,22 @@ stable API.
 - Scoped state: `app:` (all users), `user:` (all of a user's sessions),
   unprefixed (one session) and `temp:` (never persisted).
 - The `SessionService` trait and `InMemorySessionService`.
+- The `Model` trait: one `generate` call returning a stream; streaming
+  yields partial fragments and then one aggregated final response.
+- A Gemini Developer API client (`gemini` feature, on by default): text,
+  function calling, system instructions, generation settings and SSE
+  streaming over REST with an API key.
+- `MockModel` (`testing` feature) for testing agents without network access.
 - Injectable clock and id generator for reproducible tests.
+
+## Cargo features
+
+| Feature | Default | What it adds |
+|---|---|---|
+| `gemini` | yes | `model::Gemini` (pulls in `reqwest` with rustls) |
+| `testing` | no | `testing::MockModel` |
+
+With `default-features = false` the crate has no HTTP stack.
 
 ```rust
 use adkit::prelude::*;
