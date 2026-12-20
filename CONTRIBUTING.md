@@ -1,6 +1,6 @@
 # Contributing to adkit
 
-Thanks for your interest. [docs/design.md](docs/design.md) explains how the
+Thanks for your interest. [ADK compatibility](https://obstinix.github.io/adk-rust/reference/compatibility/) explains how the
 crate works and where it follows or departs from Google's ADK; read it before
 larger changes, and open an issue to discuss them before writing code.
 
@@ -27,7 +27,7 @@ cargo deny check
 
 Public API changes are checked against the last release with
 `cargo semver-checks`; a breaking change needs a minor version bump before
-1.0 (see the versioning policy in the README). Releases follow
+1.0 (see the [versioning policy](https://obstinix.github.io/adk-rust/reference/#versions)). Releases follow
 [RELEASING.md](RELEASING.md); security reports follow
 [SECURITY.md](SECURITY.md).
 
@@ -37,6 +37,24 @@ Public API changes are checked against the last release with
 - `tests/session_service.rs` holds behavior every `SessionService` must have;
   new implementations should run it.
 - Use `ManualClock` and `SequentialIds` instead of real time and random ids.
+
+## Documentation
+
+The guides at <https://obstinix.github.io/adk-rust/> are built from `docs/`
+with MkDocs and Material for MkDocs:
+
+```sh
+pip install -r docs/requirements.txt
+mkdocs serve          # preview at http://127.0.0.1:8000/adk-rust/
+mkdocs build --strict # what CI runs
+```
+
+Rust examples in the guides are not written in the Markdown. They live in
+`tests/snippets/`, between `// --8<-- [start:name]` and `// --8<-- [end:name]`
+markers, and pages include them with `--8<-- "tests/snippets/file.rs:name"`.
+`cargo test --all-features --test doc_snippets` compiles and runs them, so a
+change that breaks an example fails CI. Document only what is implemented,
+and say plainly what is not.
 
 ## License
 

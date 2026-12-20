@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 follows [Semantic Versioning](https://semver.org/); see the versioning policy
-in the README.
+in the [reference](https://obstinix.github.io/adk-rust/reference/).
 
 ## [Unreleased]
 
@@ -94,10 +94,13 @@ Integration and operations:
 - `Runner::app_name` and `Runner::agent`; `Clock::sleep` and
   `Platform::sleep`.
 - `Error::Storage`, `Error::Node`, `Error::Workflow` and `Error::Timeout`.
-- Documentation: a site at <https://obstinix.github.io/adk-rust/> with the
-  API reference, a design document (`docs/design.md`) that lists every
-  difference from ADK, `SECURITY.md` and `RELEASING.md`, and feature badges
-  on docs.rs. The README's examples are compiled as doctests.
+- Documentation: a guides site at <https://obstinix.github.io/adk-rust/>
+  (getting started, agents, graph workflows, tools, models, sessions,
+  runtime, integrations, testing, and an ADK compatibility report that lists
+  every difference from ADK) with the API reference under `/api/`;
+  `SECURITY.md` and `RELEASING.md`; feature badges on docs.rs. The guides'
+  Rust examples are compiled and run as tests (`tests/doc_snippets.rs`), and
+  the README's as doctests.
 
 ### Changed
 

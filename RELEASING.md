@@ -5,7 +5,7 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
 1. **Check `main`.** CI is green on the commit to release, including the
    `semver` job (`cargo-semver-checks` against the last release on
    crates.io). Choose the version from the changes and the
-   [versioning policy](README.md#versioning): before 1.0, a breaking change
+   [versioning policy](https://obstinix.github.io/adk-rust/reference/#versions): before 1.0, a breaking change
    bumps the minor version.
 
 2. **Prepare the release commit.**
@@ -13,8 +13,8 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
    - In `CHANGELOG.md`, give the release's section its date
      (`## [0.2.0] - 2026-12-31`) and leave an empty `## [Unreleased]` above
      it.
-   - Check that `README.md` and `site/index.html` still name the current
-     minor version (`adkit = "0.2"`).
+   - Check that the guides still name the current minor version
+     (`adkit = "0.2"`): `grep -rn 'version = "0\.' docs`.
 
 3. **Check the package.**
 
