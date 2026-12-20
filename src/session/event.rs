@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::model::{FinishReason, LlmResponse, UsageMetadata};
 use crate::platform::{Platform, Timestamp};
 use crate::types::{
     Content, FunctionCall, FunctionResponse, JsonObject, PartData, is_false, null_as_default,
@@ -70,6 +71,15 @@ pub struct Event {
         deserialize_with = "null_as_default"
     )]
     pub interrupted: bool,
+    /// Why the model stopped generating.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<FinishReason>,
+    /// Token counts reported by the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_metadata: Option<UsageMetadata>,
+    /// The exact model version that produced the content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_version: Option<String>,
     /// Provider error code, if this event reports a model error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
@@ -108,12 +118,30 @@ impl Event {
             partial: false,
             turn_complete: false,
             interrupted: false,
+            finish_reason: None,
+            usage_metadata: None,
+            model_version: None,
             error_code: None,
             error_message: None,
             custom_metadata: None,
             actions: EventActions::default(),
             long_running_tool_ids: BTreeSet::new(),
         }
+    }
+
+    /// Copies the model output fields of `response` (content, partial,
+    /// turn_complete, finish reason, usage, model version, error) into this
+    /// event.
+    pub fn with_llm_response(mut self, response: LlmResponse) -> Self {
+        self.content = response.content;
+        self.partial = response.partial;
+        self.turn_complete = response.turn_complete;
+        self.finish_reason = response.finish_reason;
+        self.usage_metadata = response.usage_metadata;
+        self.model_version = response.model_version;
+        self.error_code = response.error_code;
+        self.error_message = response.error_message;
+        self
     }
 
     /// Sets the content.
@@ -385,6 +413,26 @@ mod tests {
         );
         let back: Event = serde_json::from_value(v).unwrap();
         assert_eq!(back, e);
+    }
+
+    #[test]
+    fn with_llm_response_copies_model_fields() {
+        let mut r = LlmResponse::text("hi");
+        r.partial = true;
+        r.usage_metadata = Some(UsageMetadata {
+            total_token_count: Some(4),
+            ..Default::default()
+        });
+        r.model_version = Some("m1".into());
+        let e = base().with_llm_response(r);
+        assert_eq!(e.text(), "hi");
+        assert!(e.partial && e.turn_complete);
+        assert!(e.finish_reason.as_ref().unwrap().is_stop());
+        assert_eq!(e.model_version.as_deref(), Some("m1"));
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["finishReason"], "STOP");
+        assert_eq!(v["usageMetadata"]["totalTokenCount"], 4);
+        assert_eq!(v["modelVersion"], "m1");
     }
 
     #[test]

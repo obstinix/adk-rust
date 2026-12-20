@@ -39,4 +39,30 @@ pub enum Error {
     /// A value could not be serialized to or deserialized from JSON.
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+
+    /// Required configuration is missing or invalid (for example, no API key).
+    #[error("configuration error: {0}")]
+    Configuration(String),
+
+    /// A model provider answered with an error status.
+    #[error("{provider} API error (HTTP {status}{}): {message}", code.as_deref().map(|c| format!(", {c}")).unwrap_or_default())]
+    Api {
+        /// Provider name, e.g. `"gemini"`.
+        provider: &'static str,
+        /// HTTP status code.
+        status: u16,
+        /// Provider-specific status, e.g. `"INVALID_ARGUMENT"`, if given.
+        code: Option<String>,
+        /// Error message from the provider.
+        message: String,
+    },
+
+    /// The request could not be sent or the response could not be read
+    /// (connection, TLS, timeout).
+    #[error("transport error: {0}")]
+    Transport(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    /// A provider returned data `adkit` could not interpret.
+    #[error("invalid response: {0}")]
+    InvalidResponse(String),
 }

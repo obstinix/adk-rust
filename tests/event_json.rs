@@ -51,6 +51,12 @@ fn reads_model_function_call_event() {
         Some(&b"signature"[..])
     );
     assert!(!event.is_final_response());
+    assert!(event.finish_reason.as_ref().unwrap().is_stop());
+    assert_eq!(event.model_version.as_deref(), Some("gemini-2.5-flash"));
+    assert_eq!(
+        event.usage_metadata.as_ref().unwrap().total_token_count,
+        Some(49)
+    );
 
     // Every field we model is written back unchanged.
     let written = serde_json::to_value(&event).unwrap();
@@ -60,6 +66,9 @@ fn reads_model_function_call_event() {
         "author": raw["author"],
         "timestamp": raw["timestamp"],
         "content": raw["content"],
+        "finishReason": raw["finishReason"],
+        "usageMetadata": raw["usageMetadata"],
+        "modelVersion": raw["modelVersion"],
         "actions": {"stateDelta": {}, "artifactDelta": {}}
     });
     assert_subset(&modeled, &written, "$");

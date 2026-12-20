@@ -12,9 +12,18 @@ categories = ["asynchronous", "api-bindings"]
 # Not ready for crates.io until the Tier 1 milestone (v0.1.0) is complete.
 publish = false
 
+[features]
+default = ["gemini"]
+# Gemini Developer API client (REST, API key).
+gemini = ["dep:reqwest", "dep:bytes"]
+# Test helpers for downstream users: `adkit::testing::MockModel`.
+testing = []
+
 [dependencies]
 base64 = "0.22"
+bytes = { version = "1", optional = true }
 futures = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls", "stream"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -22,7 +31,11 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 proptest = "1"
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "time"] }
+wiremock = "0.6"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints.rust]
 unsafe_code = "forbid"

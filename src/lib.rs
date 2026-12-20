@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (milestone M1).** This version provides the
+//! **Status: pre-release (milestone M2).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -12,9 +12,13 @@
 //! - [`session`]: the event log ([`Event`], [`EventActions`]), scoped state
 //!   (`app:`, `user:`, `temp:`), the [`SessionService`] trait and an
 //!   [`InMemorySessionService`].
+//! - [`model`]: the [`Model`](model::Model) trait, request/response types,
+//!   streaming aggregation and, with the default `gemini` feature, a Gemini
+//!   client.
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
+//! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Models, tools, agents and the runner arrive in later milestones.
+//! Tools, agents and the runner arrive in later milestones.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -38,8 +42,11 @@
 //! ```
 
 pub mod error;
+pub mod model;
 pub mod platform;
 pub mod session;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod types;
 
 pub use error::{Error, Result};
@@ -47,6 +54,9 @@ pub use error::{Error, Result};
 /// The most commonly used items.
 pub mod prelude {
     pub use crate::error::{Error, Result};
+    #[cfg(feature = "gemini")]
+    pub use crate::model::Gemini;
+    pub use crate::model::{FunctionDeclaration, GenerateConfig, LlmRequest, LlmResponse, Model};
     pub use crate::platform::{Platform, Timestamp};
     pub use crate::session::{
         CreateSessionRequest, Event, EventActions, GetSessionRequest, InMemorySessionService,
