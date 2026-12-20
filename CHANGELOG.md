@@ -2,133 +2,109 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
-follows [Semantic Versioning](https://semver.org/) once published.
+follows [Semantic Versioning](https://semver.org/); see the versioning policy
+in the README.
 
 ## [Unreleased]
 
+## [0.2.0] - unreleased
+
+The first version intended for crates.io (0.1.0 was never published). Adds
+multi-agent workflows, more model providers, persistence, ADK 2.0 graph
+workflows, A2A, OpenTelemetry export and evaluation.
+
 ### Added
 
-- `a2a` (feature `a2a`, through the official `a2a-rs` SDK, A2A protocol
-  1.0): `A2aServer` (JSON-RPC and HTTP+JSON bindings and the agent card as an
-  `axum` router), `A2aExecutor`, `agent_card`, and `RemoteA2aAgent`. Parts and
-  metadata follow ADK's conventions; streaming, input-required tasks and
-  failures are mapped both ways. Interop tests against ADK Python 2.17.1 in
-  both directions (CI job `a2a-interop`).
-- `telemetry::otel` (feature `otel`): `otlp_tracer_provider` (OTLP over
-  HTTP) and `layer` for `tracing-subscriber`. `chat` spans now have span kind
-  CLIENT.
-- `evaluation` (feature `eval`): `EvalSet` and `EvalConfig` in ADK's JSON
-  formats, `AgentEvaluator`, the `tool_trajectory_avg_score` (EXACT, IN_ORDER,
-  ANY_ORDER) and `response_match_score` metrics, and `rouge1` with a port of
-  NLTK's Porter stemmer, checked against values computed by ADK's Python
-  dependencies.
-- `Runner::app_name` and `Runner::agent`.
-
-- `graph`: ADK 2.0 graph workflows. `Workflow` (an `Agent`) and
-  `WorkflowBuilder` with plain, routed (`route`) and default
-  (`default_route`) edges, loops, fan-out on separate branches, join nodes,
-  per-node `retry` (`RetryPolicy`, ADK's backoff defaults), `timeout`,
-  `max_concurrency` and `rerun_on_resume`. The `Node` trait, `NodeContext`,
-  `FnNode` with `NodeOutput`, and `AgentNode`. Human input:
-  `NodeContext::request_input` (`RequestInput`, an `adk_request_input`
-  long-running call) pauses the workflow, which saves its progress in
-  session state and resumes from the user's function response or text
-  reply.
-- `Event::output`, `Event::routes` and `Event::node_info` (`NodeInfo`), with
-  ADK's JSON names; `Event::with_output` and `with_route`.
-- `Clock::sleep` (default: a parked thread, no runtime needed) and
-  `Platform::sleep`.
-- `Error::Node`, `Error::Workflow` and `Error::Timeout`.
-- Example `graph_approval`.
-
-- `session::SqlSessionService` (features `sqlite` and `postgres`, through
-  `sqlx`): sessions, events and scoped state in SQL tables created on
-  connect; one row per state key so concurrent writers never lose updates;
-  appends are transactional.
-- `artifact::FileArtifactService` (feature `file-artifacts`): artifact
-  versions as JSON files under a root directory, with names encoded as
-  safe path components and versions claimed atomically.
-- `compaction`: ADK's sliding-window event compaction:
-  `CompactionConfig`, the `EventsSummarizer` trait, `LlmEventSummarizer`
-  (ADK's prompt), `RunnerBuilder::compaction`, and
-  `EventActions::compaction` with `EventCompaction`. LLM agents read
-  summaries in place of the events they cover.
-- `Error::Storage` for database and file-system failures.
-
-- `tool::Toolset`: groups of tools resolved before each model call;
-  `LlmAgentBuilder::toolset` and `shared_toolset`.
-- `mcp::McpToolset` (feature `mcp`, through `rmcp`): the tools of an MCP
-  server over stdio (`StdioServer`, environment allowlist) or streamable
-  HTTP (`HttpServer`, bearer token), or any `rmcp` transport; tool filter
-  and name prefix; reconnects after a failure.
-- `model::openai::OpenAi` (feature `openai`): OpenAI-compatible chat
-  completions with tools, images, PDFs and audio input, JSON output,
-  streaming with usage, and `reasoning_content` as thoughts.
-- `model::anthropic::Claude` (feature `anthropic`, through Anthropic's
-  official Rust SDK): tools, signed thinking kept across tool use, images
-  and PDFs, structured output, streaming, and refusals as error responses.
-- Gemini on Vertex AI: `GeminiBuilder::vertex` and `access_token_source`,
-  `StaticToken`, the `AccessTokenSource` trait, and
-  `Gemini::vertex_from_env` (feature `vertex`, Application Default
-  Credentials through `google-cloud-auth`).
-
-### Changed
-
-- Features `mcp`, `vertex` and `anthropic` need Rust 1.88, 1.93 and 1.94.1;
-  the core still needs 1.85.
-
-- `artifact`: the `ArtifactService` trait, `ArtifactKey` and
-  `InMemoryArtifactService`: versioned artifacts (from 0), session-scoped or
-  user-scoped (`user:` names), with path validation.
-- `memory`: the `MemoryService` trait, `MemoryEntry` and
-  `InMemoryMemoryService` (keyword search, top 10, per user).
-- `RunnerBuilder::artifact_service` and `memory_service`;
-  `CallbackContext::save_artifact` (recorded in `artifact_delta`),
-  `load_artifact`, `list_artifacts` and `search_memory`.
-- Tools: `LoadArtifactsTool`, `LoadMemoryTool`, `PreloadMemoryTool`.
-- `Tool::process_request` (adjust each model request) and
-  `Tool::is_declared` (keep a tool hidden from the model).
-
-- `plugin::Plugin`: runner-wide hooks registered with
-  `RunnerBuilder::plugin`: `on_user_message`, `before_run`, `on_event`,
-  `after_run`, `before_agent`, `after_agent`, `before_model`,
-  `after_model`, `on_model_error`, `before_tool`, `after_tool`,
-  `on_tool_error`. Plugins run before agent callbacks; the first plugin to
-  answer wins and skips the rest. They also apply inside `AgentTool` runs.
-- `telemetry`: `tracing` spans `invocation`, `invoke_agent {agent}`,
-  `chat {model}` (with token usage) and `execute_tool {tool}`, following
-  the OpenTelemetry GenAI conventions.
-- `InvocationContext::done` and `is_done`: a signal that fires when the
-  invocation finishes, fails or its stream is dropped.
+Agents and workflows:
 
 - `agent::ParallelAgent`: runs sub-agents concurrently on branches
   `parent.child`, isolating their history; a failure or an escalation by a
   direct sub-agent cancels the other branches.
 - `agent::LoopAgent`: repeats its sub-agents until a sub-agent escalates,
   `max_iterations` passes, a failure, or the end of the invocation.
-- `tool::ExitLoopTool`: lets a model end a loop (sets `escalate` and
-  `skip_summarization`).
+  `tool::ExitLoopTool` lets a model end a loop.
 - LLM-driven transfer: `LlmAgentBuilder::sub_agent`,
-  `disallow_transfer_to_parent`, `disallow_transfer_to_peers`. Agents with
-  targets get a `transfer_to_agent` tool (agent names as an enum) and ADK's
-  transfer instructions; the target takes over the rest of the turn.
-  `Agent::transfer_policy` and `TransferPolicy` describe which agents can
-  transfer.
-- The runner sends each new turn to the agent that last held the
-  conversation, if it and its ancestors can transfer upwards; otherwise to
-  the root.
+  `disallow_transfer_to_parent`, `disallow_transfer_to_peers`; agents with
+  targets get a `transfer_to_agent` tool and ADK's transfer instructions.
+  `Agent::transfer_policy` and `TransferPolicy`. The runner sends each new
+  turn to the agent that last held the conversation when it can transfer
+  back, otherwise to the root.
 - `tool::AgentTool`: calls an agent like a function in a temporary session
   seeded with the caller's state; its state changes are copied back.
-- `InvocationContext::root_agent` and `find_agent`.
+- `InvocationContext::root_agent`, `find_agent`, `done` and `is_done`.
+- `graph` (ADK 2.0 graph workflows): `Workflow` (an `Agent`) and
+  `WorkflowBuilder` with plain, routed and default edges, loops, fan-out on
+  separate branches, joins, per-node `retry` (`RetryPolicy`), `timeout`,
+  `max_concurrency` and `rerun_on_resume`; the `Node` trait, `NodeContext`,
+  `FnNode`, `NodeOutput` and `AgentNode`. `NodeContext::request_input`
+  pauses the workflow, which saves its progress in session state and
+  resumes from the user's reply. `Event::output`, `routes` and `node_info`
+  (`NodeInfo`) with ADK's JSON names. Example `graph_approval`.
+
+Models and tools:
+
+- `model::openai::OpenAi` (feature `openai`): OpenAI-compatible chat
+  completions with tools, images, PDFs and audio input, JSON output,
+  streaming with usage, and `reasoning_content` as thoughts.
+- `model::anthropic::Claude` (feature `anthropic`, through Anthropic's
+  official Rust SDK): tools, signed thinking kept across tool use, images and
+  PDFs, structured output, streaming, and refusals as error responses.
+- Gemini on Vertex AI: `GeminiBuilder::vertex` and `access_token_source`,
+  `StaticToken`, the `AccessTokenSource` trait, and `Gemini::vertex_from_env`
+  (feature `vertex`, Application Default Credentials).
+- `tool::Toolset`: tools resolved before each model call;
+  `LlmAgentBuilder::toolset` and `shared_toolset`. `Tool::process_request`
+  and `Tool::is_declared`.
+- `mcp::McpToolset` (feature `mcp`, through `rmcp`): the tools of an MCP
+  server over stdio (`StdioServer`, environment allowlist) or streamable HTTP
+  (`HttpServer`, bearer token), with a tool filter and name prefix.
+
+State, artifacts and memory:
+
+- `artifact`: the `ArtifactService` trait, `ArtifactKey`,
+  `InMemoryArtifactService`, and `FileArtifactService` (feature
+  `file-artifacts`). `CallbackContext::save_artifact`, `load_artifact`,
+  `list_artifacts`; `LoadArtifactsTool`.
+- `memory`: the `MemoryService` trait, `MemoryEntry`,
+  `InMemoryMemoryService`; `CallbackContext::search_memory`,
+  `LoadMemoryTool`, `PreloadMemoryTool`.
+- `session::SqlSessionService` (features `sqlite` and `postgres`, through
+  `sqlx`), checked by the same conformance suite as the in-memory service.
+- `compaction`: ADK's sliding-window event compaction (`CompactionConfig`,
+  `EventsSummarizer`, `LlmEventSummarizer`, `RunnerBuilder::compaction`,
+  `EventActions::compaction`).
+
+Integration and operations:
+
+- `plugin::Plugin`: runner-wide hooks for user messages, runs, events,
+  agents, model calls, tool calls and errors, ahead of agent callbacks;
+  the first plugin to answer wins.
+- `telemetry`: `tracing` spans `invocation`, `invoke_agent {agent}`,
+  `chat {model}` (CLIENT, with token usage) and `execute_tool {tool}`, after
+  the OpenTelemetry GenAI conventions; `telemetry::otel` (feature `otel`)
+  exports them over OTLP.
+- `a2a` (feature `a2a`, through the official `a2a-rs` SDK, A2A 1.0):
+  `A2aServer`, `A2aExecutor`, `agent_card` and `RemoteA2aAgent`, following
+  ADK's conventions; tested against ADK Python in both directions.
+- `evaluation` (feature `eval`): ADK's eval set and eval config formats,
+  `AgentEvaluator`, the `tool_trajectory_avg_score` and
+  `response_match_score` metrics, and `rouge1`, matching ADK Python's scores.
+- `Runner::app_name` and `Runner::agent`; `Clock::sleep` and
+  `Platform::sleep`.
+- `Error::Storage`, `Error::Node`, `Error::Workflow` and `Error::Timeout`.
+- Feature badges on docs.rs; `SECURITY.md`; `RELEASING.md`.
 
 ### Changed
 
 - Several before-agent (or after-agent) callbacks: the first that returns
-  content now wins and the rest are skipped, as in ADK; state changes made
-  by the callbacks are emitted together in one event.
-- `RunConfig::max_llm_calls` now counts model calls across the whole
-  invocation (all agents, all loop passes), as ADK does, instead of per
-  agent run.
+  content now wins and the rest are skipped, as in ADK.
+- `RunConfig::max_llm_calls` counts model calls across the whole
+  invocation, as ADK does, instead of per agent run.
+- `mcp::StdioServer`'s `Debug` output no longer shows environment variable
+  values.
+- Features `mcp`, `vertex` and `anthropic` need Rust 1.88, 1.93 and 1.94.1,
+  and `sqlite` and `postgres` need 1.94; the core and the other features need
+  1.85.
 
 ## [0.1.0] - 2026-12-20
 

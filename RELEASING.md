@@ -1,0 +1,49 @@
+# Releasing
+
+Releases are made by a maintainer, by hand. Nothing publishes automatically.
+
+1. **Check `main`.** CI is green on the commit to release, including the
+   `semver` job (`cargo-semver-checks` against the last release on
+   crates.io). Choose the version from the changes and the
+   [versioning policy](README.md#versioning): before 1.0, a breaking change
+   bumps the minor version.
+
+2. **Prepare the release commit.**
+   - Set `version` in `Cargo.toml`.
+   - In `CHANGELOG.md`, give the release's section its date
+     (`## [0.2.0] - 2026-12-31`) and leave an empty `## [Unreleased]` above
+     it.
+   - Update the status line in `README.md`.
+
+3. **Check the package.**
+
+   ```sh
+   cargo fmt --all --check
+   cargo clippy --all-targets --all-features -- -D warnings
+   cargo test --all-features
+   cargo test --no-default-features
+   RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+   cargo deny check
+   cargo package --list          # only src, examples, tests and top-level docs
+   cargo publish --dry-run       # builds the packaged crate from scratch
+   ```
+
+4. **Commit, tag and push.**
+
+   ```sh
+   git commit -am "release: 0.2.0"
+   git tag -a v0.2.0 -m "adkit 0.2.0"
+   git push origin main v0.2.0
+   ```
+
+5. **Publish** (needs a crates.io token of an owner, from `cargo login`):
+
+   ```sh
+   cargo publish
+   ```
+
+   A published version cannot be deleted, only yanked.
+
+6. **Announce.** Create a GitHub release from the tag with the changelog
+   section as its notes. docs.rs builds the documentation (all features,
+   with feature badges) on its own.

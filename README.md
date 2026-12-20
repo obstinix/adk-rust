@@ -15,12 +15,12 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M11 (milestone 11 of 12).** Not on crates.io yet. The API may still
-change before 1.0.
+**0.2.0, prepared for release (milestone 12 of 12).** Not on crates.io yet.
+The API may still change before 1.0; see [Versioning](#versioning).
 
 | Milestone | Scope | State |
 |---|---|---|
-| M0 | Research and architecture ([report](docs/research/m0-research-report.md)) | done |
+| M0 | Research and architecture ([report](https://github.com/obstinix/adk-rust/blob/main/docs/research/m0-research-report.md)) | done |
 | M1 | Content types, events, scoped state, session service | done |
 | M2 | Model trait and Gemini client | done |
 | M3 | LLM agent, function tools, runner | done |
@@ -31,8 +31,18 @@ change before 1.0.
 | M8 | MCP tools and more model providers | done |
 | M9 | Persistent sessions, file artifacts, context compaction | done |
 | M10 | ADK 2.0 graph workflows | done |
-| M11 | A2A, OpenTelemetry export, evaluation | **done** |
-| M12 | Release preparation | next |
+| M11 | A2A, OpenTelemetry export, evaluation | done |
+| M12 | Release preparation: API and security review, packaging → 0.2.0 | **done** |
+
+## Install
+
+```toml
+[dependencies]
+adkit = "0.2"
+# Optional integrations, for example:
+# adkit = { version = "0.2", features = ["openai", "mcp", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
 
 ## What works today
 
@@ -137,9 +147,9 @@ async fn main() -> adkit::Result<()> {
 }
 ```
 
-More examples: [`sequential`](examples/sequential.rs) (a Gemini pipeline),
-and two that run offline: [`custom_agent`](examples/custom_agent.rs) and
-[`graph_approval`](examples/graph_approval.rs), a graph workflow that pauses
+More examples: [`sequential`](https://github.com/obstinix/adk-rust/blob/main/examples/sequential.rs) (a Gemini pipeline),
+and two that run offline: [`custom_agent`](https://github.com/obstinix/adk-rust/blob/main/examples/custom_agent.rs) and
+[`graph_approval`](https://github.com/obstinix/adk-rust/blob/main/examples/graph_approval.rs), a graph workflow that pauses
 for a person's approval:
 
 ```sh
@@ -192,10 +202,33 @@ async fn main() -> adkit::Result<()> {
 }
 ```
 
+## Versioning
+
+`adkit` follows [Semantic Versioning](https://semver.org/). Before 1.0, a
+release that breaks the public API bumps the minor version (0.2 → 0.3), and
+patch releases (0.2.x) are compatible. CI compares every change with the last
+published release using `cargo-semver-checks`.
+
+- **Rust version:** the core and most features need Rust 1.85; some
+  features need newer releases (see [Cargo features](#cargo-features)).
+  Raising a minimum Rust version is done in a minor release.
+- **Other crates' types:** parts of the API expose types of other 0.x
+  crates: `a2a` (the `a2a-rs` SDK and `axum`), `otel` (OpenTelemetry) and
+  `mcp` (`rmcp`). Updating those crates to an incompatible version is a
+  breaking change and is done in a minor release.
+- **Wire formats:** events, sessions and eval sets use ADK's JSON field
+  names, so data can move between `adkit` and ADK Python.
+
+## Security
+
+See [SECURITY.md](https://github.com/obstinix/adk-rust/blob/main/SECURITY.md)
+for how to report a vulnerability and what the crate does and does not
+protect against.
+
 ## Design
 
 The architecture, comparison with the official SDKs, dependency choices and
-roadmap are in [docs/research/m0-research-report.md](docs/research/m0-research-report.md).
+roadmap are in [docs/research/m0-research-report.md](https://github.com/obstinix/adk-rust/blob/main/docs/research/m0-research-report.md).
 
 - Edition 2024, minimum Rust version 1.85 (higher for some features, see above).
 - One crate; optional integrations are Cargo features.
@@ -203,4 +236,4 @@ roadmap are in [docs/research/m0-research-report.md](docs/research/m0-research-r
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache-2.0. See [LICENSE](https://github.com/obstinix/adk-rust/blob/main/LICENSE) and [NOTICE](https://github.com/obstinix/adk-rust/blob/main/NOTICE).

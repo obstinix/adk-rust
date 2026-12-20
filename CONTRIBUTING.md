@@ -1,6 +1,6 @@
 # Contributing to adkit
 
-Thanks for your interest. The project is pre-release and follows the roadmap
+Thanks for your interest. The project follows the roadmap
 in [docs/research/m0-research-report.md](docs/research/m0-research-report.md).
 Please open an issue to discuss larger changes before writing code.
 
@@ -21,9 +21,15 @@ Please open an issue to discuss larger changes before writing code.
 cargo fmt --all
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 cargo deny check
 ```
+
+Public API changes are checked against the last release with
+`cargo semver-checks`; a breaking change needs a minor version bump before
+1.0 (see the versioning policy in the README). Releases follow
+[RELEASING.md](RELEASING.md); security reports follow
+[SECURITY.md](SECURITY.md).
 
 ## Tests
 
