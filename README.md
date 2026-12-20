@@ -15,32 +15,73 @@ translated from Python.
 
 ## Status
 
-**Pre-release, milestone M2 of 12.** Not on crates.io yet. Nothing here is a
+**Pre-release, milestone M3 of 12.** Not on crates.io yet. Nothing here is a
 stable API.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Research and architecture ([report](docs/research/m0-research-report.md)) | done |
 | M1 | Content types, events, scoped state, session service | done |
-| M2 | Model trait and Gemini client | **done** |
-| M3 | LLM agent, function tools, runner | next |
-| M4 | Sequential and custom agents → v0.1.0 | planned |
+| M2 | Model trait and Gemini client | done |
+| M3 | LLM agent, function tools, runner | **done** |
+| M4 | Sequential and custom agents → v0.1.0 | next |
 
 ## What works today
 
-- `Content`, `Part` and function call/response types with Gemini/ADK-compatible JSON.
-- `Event` and `EventActions` (state delta, artifact delta, transfer, escalate,
-  skip summarization) with ADK's `is_final_response` rules.
-- Scoped state: `app:` (all users), `user:` (all of a user's sessions),
-  unprefixed (one session) and `temp:` (never persisted).
-- The `SessionService` trait and `InMemorySessionService`.
-- The `Model` trait: one `generate` call returning a stream; streaming
-  yields partial fragments and then one aggregated final response.
-- A Gemini Developer API client (`gemini` feature, on by default): text,
-  function calling, system instructions, generation settings and SSE
-  streaming over REST with an API key.
-- `MockModel` (`testing` feature) for testing agents without network access.
-- Injectable clock and id generator for reproducible tests.
+- **Agents:** `LlmAgent` with templated instructions (`{key}` from session
+  state), tools, `output_key`, and before/after callbacks for the agent, each
+  model call and each tool call.
+- **Tools:** `FunctionTool` from a typed async closure; the argument schema
+  is derived with `schemars`. Several calls in one model turn run
+  concurrently. Tool errors are reported back to the model.
+- **Runner:** runs an agent for one user turn, stores every complete event
+  before the agent continues, creates sessions on demand, and offers `ask()`
+  for the common text-in, text-out case. Dropping the event stream cancels
+  the turn, including running tools.
+- **Models:** the `Model` trait and a Gemini Developer API client (`gemini`
+  feature, on by default) with function calling and SSE streaming.
+- **Sessions:** `Event`/`EventActions`, scoped state (`app:`, `user:`,
+  session, `temp:`), the `SessionService` trait and an in-memory service.
+- **Testing:** `MockModel` (`testing` feature), and an injectable clock and
+  id generator for reproducible event logs.
+
+```rust,no_run
+use adkit::prelude::*;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Deserialize, JsonSchema)]
+struct WeatherArgs {
+    /// City name.
+    city: String,
+}
+
+#[tokio::main]
+async fn main() -> adkit::Result<()> {
+    let weather = FunctionTool::new(
+        "get_weather",
+        "Returns the current weather for a city.",
+        |args: WeatherArgs, _ctx: ToolContext| async move {
+            Ok(json!({ "city": args.city, "temp_c": 21 }))
+        },
+    )?;
+
+    let agent = LlmAgent::builder("assistant")
+        .model(Gemini::from_env("gemini-2.5-flash")?)
+        .instruction("You are a helpful assistant. Use tools when useful.")
+        .tool(weather)
+        .build()?;
+
+    let runner = Runner::builder("my_app", agent).build()?;
+    let reply = runner.ask("user-1", "session-1", "What's the weather in Paris?").await?;
+    println!("{reply}");
+    Ok(())
+}
+```
+
+Not yet: workflow agents (sequential, parallel, loop), delegation between
+agents, plugins, memory, artifacts, MCP and other model providers.
 
 ## Cargo features
 

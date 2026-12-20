@@ -7,6 +7,8 @@
 > **Deviation found during M1:** event timestamps differ across the official SDKs (Python: float seconds; TypeScript: milliseconds; Go: RFC 3339 string). adkit follows ADK Python (float seconds).
 >
 > **Finding during M2:** ADK Go sends function parameters to Gemini as `parametersJsonSchema` (standard JSON Schema), not the OpenAPI-subset `parameters` field. adkit does the same, so the schemars-to-Gemini schema adapter planned in sections 6.1 and 11 is not needed; `schemars` moves to M3 with function tools. Streamed function-call arguments (`partialArgs`) are not yet handled.
+>
+> **Decisions made during M3:** (1) a tool's `Err` is sent to the model as `{"error": ...}` and the run continues (ADK Go behavior), while a callback's `Err` fails the run; (2) after-model callbacks run on complete responses only, not on streaming fragments; (3) a before-agent callback that returns content ends the whole invocation, as in ADK Go and Python; (4) instruction placeholders render non-string state values as JSON (`true`, not Python's `True`); (5) long-running tools and `transfer_to_agent` handling are deferred to M5.
 
 **Labels used throughout**
 
