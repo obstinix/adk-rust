@@ -117,3 +117,8 @@ pub mod prelude {
 pub use session::{Event, EventActions, InMemorySessionService, SessionService};
 #[doc(no_inline)]
 pub use types::{Content, Part};
+
+/// Compiles the README's examples as doctests.
+#[cfg(all(doctest, feature = "gemini"))]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
