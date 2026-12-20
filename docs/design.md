@@ -3,7 +3,8 @@
 How `adkit` works, and where it follows or departs from Google's Agent
 Development Kit (ADK). ADK has official SDKs in Python, Go, Java, Kotlin and
 TypeScript; `adkit` is an independent Rust implementation of the same
-architecture, checked against ADK Python 2.17 and ADK Go 2.11.
+architecture, modeled on ADK Python 2.17 and ADK Go 2.11 and tested against
+ADK Python.
 
 ## Goals
 

@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>adkit: agents in Rust, the ADK way</title>
+  <meta name="description" content="adkit is a Rust crate with the architecture of Google's Agent Development Kit: LLM agents, tools, workflows, graph workflows that pause for a person, sessions, A2A and evaluation.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="adkit: agents in Rust, the ADK way">
+  <meta property="og:description" content="A Rust crate with the architecture of Google's Agent Development Kit. Every step an agent takes is an event, stored before it takes the next.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link href="https://api.fontshare.com/v2/css?f[]=clash-grotesk@400,500&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="hero">
+    <div class="hero-text">
+      <a class="wordmark" href="./" aria-label="adkit home">adkit</a>
+      <div class="hero-copy">
+        <h1 class="lines">
+          <span class="line"><span data-line style="--i:0">Agents in Rust,</span></span>
+          <span class="line"><span data-line style="--i:1">the ADK way</span></span>
+        </h1>
+        <p class="hero-lead" data-rise style="--i:3">adkit is a Rust crate with the architecture of Google's Agent Development Kit. Every step an agent takes is an event, stored before it takes the next.</p>
+        <p class="actions" data-rise style="--i:4">
+          <a class="button" href="api/adkit/index.html">Read the docs</a>
+          <a class="link" href="https://github.com/obstinix/adk-rust/blob/main/docs/design.md">How it works</a>
+        </p>
+      </div>
+    </div>
+
+    <div class="hero-stage">
+      <a class="top-link link" href="https://github.com/obstinix/adk-rust">GitHub</a>
+      <figure class="turn" data-ui aria-labelledby="turn-title">
+        <div class="turn-head">
+          <h2 id="turn-title" class="turn-title">Expense approval</h2>
+          <p class="turn-sub">A graph workflow from <code>examples/graph_approval.rs</code></p>
+        </div>
+
+
+        <ol class="turn-log" id="turn-log" aria-live="polite" aria-label="Events stored in the session">
+          <li class="ev" data-kind="user"><span class="ev-who">user</span><span class="ev-what">$250</span></li>
+          <li class="ev"><span class="ev-who">check</span><span class="ev-what">output <b>250.0</b>, route <b>large</b></span></li>
+          <li class="ev" data-kind="ask"><span class="ev-who">review</span><span class="ev-what">asks: Approve an expense of $250.00? (yes/no)</span></li>
+          <li class="ev" data-kind="state"><span class="ev-who">expenses</span><span class="ev-what">paused; progress saved in session state</span></li>
+        </ol>
+
+        <div class="turn-controls">
+          <form class="turn-form" id="turn-form" hidden>
+            <label class="turn-label" for="amount">Expense</label>
+            <div class="turn-row">
+              <input class="turn-input" id="amount" name="amount" value="$250" inputmode="decimal" autocomplete="off" aria-describedby="amount-hint">
+              <button class="turn-send" type="submit">Send</button>
+            </div>
+            <p class="turn-hint" id="amount-hint">Over $100 asks for approval.</p>
+          </form>
+          <div class="turn-answer" id="turn-answer" hidden>
+            <p class="turn-label">The workflow waits for your reply.</p>
+            <div class="turn-row">
+              <button class="turn-yes" type="button" data-answer="yes">Reply yes</button>
+              <button class="turn-no" type="button" data-answer="no">Reply no</button>
+            </div>
+          </div>
+        </div>
+
+        <figcaption class="turn-readout"><span id="turn-count">4 events stored</span><span id="turn-state">waiting for a reply</span></figcaption>
+      </figure>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section features" aria-labelledby="features-title">
+      <div class="column">
+        <h2 id="features-title" class="h2" data-reveal>Compile only what you use</h2>
+        <p data-reveal>Every integration is a Cargo feature. Choose the ones your agent needs; the others are never built.</p>
+      </div>
+
+      <div class="picker" data-reveal>
+        <div class="picker-out" data-ui aria-live="polite">
+          <p class="picker-label">Cargo.toml</p>
+          <pre class="picker-code"><code id="picker-toml">[dependencies]
+adkit = "0.2"</code></pre>
+          <dl class="picker-facts">
+            <div><dt>Minimum Rust</dt><dd id="picker-rust">1.85</dd></div>
+            <div><dt>Adds</dt><dd id="picker-adds"><code>model::Gemini</code></dd></div>
+          </dl>
+          <a class="link picker-more" href="https://github.com/obstinix/adk-rust#cargo-features">All twelve features</a>
+        </div>
+        <fieldset class="picker-controls" data-ui>
+          <legend class="sr-only">Cargo features</legend>
+          <label class="toggle"><span>gemini</span><input type="checkbox" value="gemini" checked></label>
+          <label class="toggle"><span>openai</span><input type="checkbox" value="openai"></label>
+          <label class="toggle"><span>anthropic</span><input type="checkbox" value="anthropic"></label>
+          <label class="toggle"><span>mcp</span><input type="checkbox" value="mcp"></label>
+          <label class="toggle"><span>sqlite</span><input type="checkbox" value="sqlite"></label>
+          <label class="toggle"><span>postgres</span><input type="checkbox" value="postgres"></label>
+          <label class="toggle"><span>a2a</span><input type="checkbox" value="a2a"></label>
+          <label class="toggle"><span>otel</span><input type="checkbox" value="otel"></label>
+          <label class="toggle"><span>eval</span><input type="checkbox" value="eval"></label>
+        </fieldset>
+      </div>
+      <p class="span note" data-reveal>Without default features, adkit builds with no HTTP stack at all.</p>
+    </section>
+
+    <section class="section steps" aria-labelledby="steps-title">
+      <div class="column">
+        <h2 id="steps-title" class="h2" data-reveal>From crate to service</h2>
+      </div>
+
+      <div class="span step">
+        <div class="step-call">
+          <p class="step-say" data-reveal>First, add the crate.</p>
+          <div class="call" data-reveal>
+            <pre><code>cargo add adkit
+cargo add tokio --features macros,rt-multi-thread</code></pre>
+            <button class="copy" type="button" data-copy="cargo add adkit&#10;cargo add tokio --features macros,rt-multi-thread">Copy</button>
+          </div>
+        </div>
+        <figure class="response" data-ui data-reveal>
+          <figcaption>Cargo.toml</figcaption>
+          <pre><code>[dependencies]
+adkit = "0.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }</code></pre>
+        </figure>
+      </div>
+
+      <div class="span step">
+        <div class="step-call">
+          <p class="step-say" data-reveal>Then, test an agent without a network.</p>
+          <div class="call" data-reveal>
+            <pre><code>#[tokio::test]
+async fn answers_with_the_tool() -&gt; adkit::Result&lt;()&gt; {
+    let model = MockModel::new("mock")
+        .reply_function_call("get_weather", json!({ "city": "Paris" }).as_object().unwrap().clone())
+        .reply_text("It is 21 °C in Paris.");
+    let weather = FunctionTool::new("get_weather", "Weather for a city.",
+        |_: serde_json::Value, _ctx: ToolContext| async move { Ok(json!({ "temp_c": 21 })) })?;
+    let agent = LlmAgent::builder("assistant").model(model).tool(weather).build()?;
+    let runner = Runner::builder("app", agent).build()?;
+    assert_eq!(runner.ask("u", "s", "Weather in Paris?").await?, "It is 21 °C in Paris.");
+    Ok(())
+}</code></pre>
+            <button class="copy" type="button">Copy</button>
+          </div>
+        </div>
+        <figure class="response" data-ui data-reveal>
+          <figcaption>cargo test --features testing</figcaption>
+          <pre><code>running 1 test
+test answers_with_the_tool ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored;
+0 measured; 0 filtered out</code></pre>
+        </figure>
+      </div>
+
+      <div class="span step">
+        <div class="step-call">
+          <p class="step-say" data-reveal>Then, let other agents call it.</p>
+          <div class="call" data-reveal>
+            <pre><code>let app = A2aServer::new(runner, "https://agents.example.com")
+    .router();
+let listener = TcpListener::bind("0.0.0.0:8080").await?;
+axum::serve(listener, app).await?;</code></pre>
+            <button class="copy" type="button">Copy</button>
+          </div>
+        </div>
+        <figure class="response" data-ui data-reveal>
+          <figcaption>GET /.well-known/agent-card.json</figcaption>
+          <pre><code>{
+  "name": "support",
+  "description": "Answers questions about orders.",
+  "version": "0.0.1",
+  "supportedInterfaces": [
+    { "url": "https://agents.example.com/jsonrpc",
+      "protocolBinding": "JSONRPC", "protocolVersion": "1.0" },
+    { "url": "https://agents.example.com/rest",
+      "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0" }
+  ],
+  "capabilities": { "streaming": true, "pushNotifications": false },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [{ "id": "support", "name": "support",
+    "description": "Answers questions about orders.", "tags": ["adkit"] }]
+}</code></pre>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section proof" aria-labelledby="proof-title">
+      <h2 id="proof-title" class="span proof-lead" data-reveal>Checked against</h2>
+      <ul class="span proof-names" data-reveal>
+        <li><a href="https://github.com/google/adk-python">ADK Python 2.17</a></li>
+        <li><a href="https://a2a-protocol.org">A2A 1.0</a></li>
+        <li><a href="https://modelcontextprotocol.io">MCP</a></li>
+        <li><a href="https://opentelemetry.io">OpenTelemetry</a></li>
+        <li><a href="https://www.postgresql.org">PostgreSQL 17</a></li>
+        <li>Rust 1.85</li>
+      </ul>
+      <p class="span proof-note" data-reveal>Event fixtures are written by ADK Python itself, A2A runs against ADK Python in both directions on every change, and evaluation scores match the ones ADK Python computes on every reference case.</p>
+    </section>
+
+    <section class="section crate" aria-labelledby="crate-title">
+      <div class="span crate-grid">
+      <div class="crate-list">
+        <h2 id="crate-title" class="h2" data-reveal>What's in the crate</h2>
+        <div class="rows" data-reveal>
+          <p class="group">Build</p>
+          <ul class="list">
+            <li><a href="api/adkit/agent/index.html"><code>agent</code><span>LLM agents, workflows, transfer</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/graph/index.html"><code>graph</code><span>Graph workflows, human input</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/tool/index.html"><code>tool</code><span>Function tools, agents as tools</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/model/index.html"><code>model</code><span>Gemini, OpenAI-compatible, Claude</span></a><span class="val">gemini</span></li>
+            <li><a href="api/adkit/runner/index.html"><code>runner</code><span>One turn per message</span></a><span class="val">core</span></li>
+          </ul>
+          <p class="group">Keep</p>
+          <ul class="list">
+            <li><a href="api/adkit/session/index.html"><code>session</code><span>Events, scoped state, SQL storage</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/artifact/index.html"><code>artifact</code><span>Versioned files</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/memory/index.html"><code>memory</code><span>Search past sessions</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/compaction/index.html"><code>compaction</code><span>Summaries of long sessions</span></a><span class="val">core</span></li>
+          </ul>
+          <p class="group">Connect</p>
+          <ul class="list">
+            <li><a href="api/adkit/mcp/index.html"><code>mcp</code><span>Tools from MCP servers</span></a><span class="val">mcp</span></li>
+            <li><a href="api/adkit/a2a/index.html"><code>a2a</code><span>Serve and call remote agents</span></a><span class="val">a2a</span></li>
+            <li><a href="api/adkit/plugin/index.html"><code>plugin</code><span>Hooks on every step</span></a><span class="val">core</span></li>
+          </ul>
+          <p class="group">Observe and test</p>
+          <ul class="list">
+            <li><a href="api/adkit/telemetry/index.html"><code>telemetry</code><span>Spans, OTLP export</span></a><span class="val">core</span></li>
+            <li><a href="api/adkit/evaluation/index.html"><code>evaluation</code><span>Eval sets and metrics</span></a><span class="val">eval</span></li>
+            <li><a href="api/adkit/testing/index.html"><code>testing</code><span>A scripted mock model</span></a><span class="val">testing</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="shots">
+        <figure class="shot" data-reveal>
+          <a href="api/adkit/graph/index.html"><img src="assets/api-graph.png" width="1200" height="840" alt="The API reference page for the graph module: its overview of edges, routes and joins, and its sections on outputs and on failures and retries." loading="lazy"></a>
+          <figcaption>The <code>graph</code> module in the API reference</figcaption>
+        </figure>
+        <figure class="shot" data-reveal>
+          <a href="api/adkit/a2a/index.html"><img src="assets/api-a2a.png" width="1200" height="840" alt="The API reference page for the a2a module, marked as available on crate feature a2a only, listing A2aServer, A2aExecutor and RemoteA2aAgent." loading="lazy"></a>
+          <figcaption>Each feature-gated item says which feature it needs</figcaption>
+        </figure>
+      </div>
+      </div>
+    </section>
+
+    <section class="section close" aria-labelledby="close-title">
+      <div class="span close-grid">
+        <div>
+          <h2 id="close-title" class="close-line" data-reveal>Start from the API reference, or run an example that needs no API key.</h2>
+          <p class="actions" data-reveal>
+            <a class="button" href="api/adkit/index.html">Open the API docs</a>
+            <a class="link" href="https://github.com/obstinix/adk-rust/tree/main/examples">Browse the examples</a>
+          </p>
+        </div>
+        <figure class="arch" data-reveal>
+          <img src="assets/architecture.svg" width="880" height="370" alt="Your application sends a message to the Runner, which runs the agent. The agent calls models and tools and yields events; the Runner stores each event and its state changes in the session service before the agent continues, and streams the events back. Plugins hook into every step." loading="lazy">
+          <figcaption>One turn: the Runner stores each event before the agent continues.</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>adkit, ADK agents in Rust</p>
+    <p class="foot-links">
+      <a href="api/adkit/index.html">Docs</a>
+      <a href="https://github.com/obstinix/adk-rust/blob/main/docs/design.md">Design</a>
+      <a href="https://github.com/obstinix/adk-rust/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/obstinix/adk-rust">GitHub</a>
+    </p>
+    <p>Apache-2.0. Not affiliated with Google.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

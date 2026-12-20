@@ -1,0 +1,57 @@
+# The documentation site: the landing page in site/ and the API reference
+# (rustdoc, all features, with feature badges) under /api/.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the API reference
+        env:
+          RUSTDOCFLAGS: --cfg docsrs
+        run: cargo doc --no-deps --all-features
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/api
+          cp -r site/. _site/
+          cp docs/architecture.svg _site/assets/
+          cp -r target/doc/. _site/api/
+          cat > _site/api/index.html <<'EOF'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>adkit API reference</title>
+          <meta http-equiv="refresh" content="0; url=adkit/index.html">
+          <link rel="canonical" href="adkit/index.html">
+          <a href="adkit/index.html">adkit API reference</a>
+          EOF
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
