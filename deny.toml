@@ -22,6 +22,8 @@ confidence-threshold = 0.9
 exceptions = [
     # Mozilla's CA root certificate data, used by rustls for TLS verification.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # The same data, used by sqlx's PostgreSQL TLS (feature `postgres`).
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]

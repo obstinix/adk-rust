@@ -78,6 +78,10 @@ pub enum Error {
         message: Option<String>,
     },
 
+    /// A storage backend (a database or the file system) failed.
+    #[error("storage error: {0}")]
+    Storage(#[source] Box<dyn std::error::Error + Send + Sync>),
+
     /// A configured limit was reached (for example, the number of model calls
     /// in one invocation).
     #[error("limit exceeded: {0}")]

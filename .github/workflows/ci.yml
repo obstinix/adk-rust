@@ -54,7 +54,7 @@ jobs:
       matrix:
         include:
           - rust: "1.85"
-            features: --features gemini,openai,testing
+            features: --features gemini,openai,testing,file-artifacts
           - rust: "1.88"
             features: --features gemini,openai,testing,mcp
           - rust: "1.93"
@@ -73,6 +73,32 @@ jobs:
       # where one exists (Cargo's MSRV-aware resolver).
       - run: cargo update
       - run: cargo check --lib ${{ matrix.features }}
+
+  # The session conformance suite against a real PostgreSQL server. The
+  # password is for this throwaway container only.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: adkit-ci
+          POSTGRES_DB: adkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ADKIT_TEST_POSTGRES_URL: postgres://postgres:adkit-ci@localhost:5432/adkit
+      ADKIT_REQUIRE_POSTGRES: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --features postgres --test session_service -- postgres_backend
 
   docs:
     runs-on: ubuntu-latest

@@ -244,6 +244,35 @@ pub struct EventActions {
         deserialize_with = "null_as_default"
     )]
     pub escalate: bool,
+    /// If set, this event summarizes earlier events (see
+    /// [`compaction`](crate::compaction)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<EventCompaction>,
+}
+
+/// A summary that stands in for the events between two timestamps when the
+/// model's history is built.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct EventCompaction {
+    /// Timestamp of the first summarized event.
+    pub start_timestamp: Timestamp,
+    /// Timestamp of the last summarized event.
+    pub end_timestamp: Timestamp,
+    /// The summary.
+    pub compacted_content: Content,
+}
+
+impl EventCompaction {
+    /// A summary of the events from `start` to `end`, inclusive.
+    pub fn new(start: Timestamp, end: Timestamp, content: Content) -> Self {
+        EventCompaction {
+            start_timestamp: start,
+            end_timestamp: end,
+            compacted_content: content,
+        }
+    }
 }
 
 impl EventActions {

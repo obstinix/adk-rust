@@ -1,5 +1,6 @@
 //! [`Runner`]: runs an agent against a session.
 
+use crate::compaction::CompactionConfig;
 use std::fmt;
 use std::sync::Arc;
 
@@ -64,6 +65,7 @@ pub struct Runner {
     platform: Platform,
     auto_create_session: bool,
     services: Services,
+    compaction: Option<CompactionConfig>,
 }
 
 impl fmt::Debug for Runner {
@@ -93,6 +95,7 @@ impl Runner {
             plugins: Vec::new(),
             artifacts: None,
             memory: None,
+            compaction: None,
         }
     }
 
@@ -203,6 +206,19 @@ impl Runner {
                 }
             }
             this.services.plugins.after_run(&ctx).await?;
+            if let Some(config) = &this.compaction {
+                // Best effort: the turn already succeeded.
+                let events = handle.read(|s| s.events.clone());
+                match config.compact(&events, &this.platform).await {
+                    Ok(Some(summary)) => {
+                        if let Err(e) = handle.append(this.session_service.as_ref(), summary).await {
+                            tracing::warn!(error = %e, "could not store the compaction summary");
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!(error = %e, "event compaction failed"),
+                }
+            }
         };
         telemetry::instrument(Box::pin(events), span)
     }
@@ -281,6 +297,7 @@ pub struct RunnerBuilder {
     plugins: Vec<Arc<dyn Plugin>>,
     artifacts: Option<Arc<dyn ArtifactService>>,
     memory: Option<Arc<dyn MemoryService>>,
+    compaction: Option<CompactionConfig>,
 }
 
 impl fmt::Debug for RunnerBuilder {
@@ -344,6 +361,13 @@ impl RunnerBuilder {
         self
     }
 
+    /// Compacts long sessions after each invocation (see
+    /// [`compaction`](crate::compaction)).
+    pub fn compaction(mut self, config: CompactionConfig) -> Self {
+        self.compaction = Some(config);
+        self
+    }
+
     /// Whether [`Runner::run`] creates missing sessions (default: yes).
     pub fn auto_create_session(mut self, enabled: bool) -> Self {
         self.auto_create_session = enabled;
@@ -372,6 +396,7 @@ impl RunnerBuilder {
                 memory: self.memory,
                 plugins: Plugins::new(self.plugins),
             },
+            compaction: self.compaction,
         })
     }
 }

@@ -18,6 +18,8 @@
 
 mod event;
 mod in_memory;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+mod sql;
 
 use std::collections::BTreeMap;
 
@@ -25,8 +27,10 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use event::{Event, EventActions, StateDelta};
+pub use event::{Event, EventActions, EventCompaction, StateDelta};
 pub use in_memory::InMemorySessionService;
+#[cfg(any(feature = "sqlite", feature = "postgres"))]
+pub use sql::SqlSessionService;
 
 use crate::Result;
 use crate::platform::Timestamp;

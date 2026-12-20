@@ -35,6 +35,7 @@ pub(crate) fn build_contents(
     branch: Option<&str>,
     include: IncludeContents,
 ) -> Vec<Content> {
+    let events = crate::compaction::apply(events, agent_name);
     let visible: Vec<&Event> = events
         .iter()
         .filter(|e| !e.partial && belongs_to_branch(branch, e) && has_visible_content(e))

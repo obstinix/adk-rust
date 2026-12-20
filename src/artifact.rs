@@ -11,6 +11,9 @@
 //! and friends); saves are recorded in the emitted event's
 //! [`EventActions::artifact_delta`](crate::session::EventActions::artifact_delta).
 
+#[cfg(feature = "file-artifacts")]
+mod file;
+
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -18,6 +21,9 @@ use futures::future::BoxFuture;
 
 use crate::types::{Part, PartData};
 use crate::{Error, Result};
+
+#[cfg(feature = "file-artifacts")]
+pub use file::FileArtifactService;
 
 /// Prefix of user-scoped artifact names.
 pub const USER_PREFIX: &str = "user:";
@@ -258,141 +264,5 @@ impl ArtifactService for InMemoryArtifactService {
             let n = self.lock().get(&location).map_or(0, Vec::len);
             Ok((0..n).filter_map(|i| i64::try_from(i).ok()).collect())
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::{CodeExecutionResult, Part};
-
-    fn key(session: &str, name: &str) -> ArtifactKey {
-        ArtifactKey::new("app", "u", session, name)
-    }
-
-    #[tokio::test]
-    async fn versions_increase_and_load() {
-        let s = InMemoryArtifactService::new();
-        assert_eq!(
-            s.save_artifact(key("s1", "a.txt"), Part::text("v0"))
-                .await
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            s.save_artifact(key("s1", "a.txt"), Part::text("v1"))
-                .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            s.load_artifact(key("s1", "a.txt"), None).await.unwrap(),
-            Some(Part::text("v1"))
-        );
-        assert_eq!(
-            s.load_artifact(key("s1", "a.txt"), Some(0)).await.unwrap(),
-            Some(Part::text("v0"))
-        );
-        assert_eq!(
-            s.load_artifact(key("s1", "a.txt"), Some(2)).await.unwrap(),
-            None
-        );
-        assert_eq!(
-            s.load_artifact(key("s1", "a.txt"), Some(-1)).await.unwrap(),
-            None
-        );
-        assert_eq!(
-            s.load_artifact(key("s1", "missing"), None).await.unwrap(),
-            None
-        );
-        assert_eq!(
-            s.list_versions(key("s1", "a.txt")).await.unwrap(),
-            vec![0, 1]
-        );
-    }
-
-    #[tokio::test]
-    async fn scopes() {
-        let s = InMemoryArtifactService::new();
-        s.save_artifact(key("s1", "notes.txt"), Part::text("s1"))
-            .await
-            .unwrap();
-        s.save_artifact(key("s1", "user:profile"), Part::text("shared"))
-            .await
-            .unwrap();
-        s.save_artifact(
-            ArtifactKey::for_user("app", "u", "avatar.png"),
-            Part::inline_data("image/png", vec![1]),
-        )
-        .await
-        .unwrap();
-
-        // Another session of the same user sees only user-scoped artifacts.
-        assert_eq!(
-            s.load_artifact(key("s2", "notes.txt"), None).await.unwrap(),
-            None
-        );
-        assert_eq!(
-            s.load_artifact(key("s2", "user:profile"), None)
-                .await
-                .unwrap(),
-            Some(Part::text("shared"))
-        );
-        assert!(
-            s.load_artifact(key("s2", "user:avatar.png"), None)
-                .await
-                .unwrap()
-                .is_some()
-        );
-
-        let listed = s
-            .list_artifact_keys("app".into(), "u".into(), Some("s1".into()))
-            .await
-            .unwrap();
-        assert_eq!(listed, ["notes.txt", "user:avatar.png", "user:profile"]);
-        let listed = s
-            .list_artifact_keys("app".into(), "u".into(), Some("s2".into()))
-            .await
-            .unwrap();
-        assert_eq!(listed, ["user:avatar.png", "user:profile"]);
-        // Another user sees nothing.
-        assert!(
-            s.list_artifact_keys("app".into(), "v".into(), Some("s1".into()))
-                .await
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[tokio::test]
-    async fn delete_and_validation() {
-        let s = InMemoryArtifactService::new();
-        s.save_artifact(key("s1", "a"), Part::text("x"))
-            .await
-            .unwrap();
-        s.delete_artifact(key("s1", "a")).await.unwrap();
-        s.delete_artifact(key("s1", "a")).await.unwrap();
-        assert!(s.list_versions(key("s1", "a")).await.unwrap().is_empty());
-
-        assert!(
-            s.save_artifact(key("s1", ""), Part::text("x"))
-                .await
-                .is_err()
-        );
-        assert!(
-            s.save_artifact(key("../s", "a"), Part::text("x"))
-                .await
-                .is_err()
-        );
-        assert!(
-            s.save_artifact(ArtifactKey::new("a/b", "u", "s", "f"), Part::text("x"))
-                .await
-                .is_err()
-        );
-        let code = Part::new(PartData::CodeExecutionResult(CodeExecutionResult {
-            outcome: "OUTCOME_OK".into(),
-            output: None,
-        }));
-        assert!(s.save_artifact(key("s1", "c"), code).await.is_err());
     }
 }

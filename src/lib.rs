@@ -4,14 +4,15 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M8).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M9).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
 //!   JSON-compatible with Gemini and ADK.
 //! - [`session`]: the event log ([`Event`], [`EventActions`]), scoped state
-//!   (`app:`, `user:`, `temp:`), the [`SessionService`] trait and an
-//!   [`InMemorySessionService`].
+//!   (`app:`, `user:`, `temp:`), the [`SessionService`] trait, an
+//!   [`InMemorySessionService`] and, with the `sqlite` or `postgres`
+//!   feature, a SQL-backed service.
 //! - [`model`]: the [`Model`](model::Model) trait, request/response types,
 //!   streaming aggregation, and clients for Gemini (feature `gemini`, on by
 //!   default; Vertex AI sign-in with `vertex`), OpenAI-compatible APIs
@@ -30,14 +31,14 @@
 //!   steps, and LLM-driven transfer between agents.
 //! - [`runner`]: the [`Runner`](runner::Runner), which runs an agent for a
 //!   user turn and stores its events.
-//! - [`artifact`] and [`memory`]: versioned artifacts and searchable memory
-//!   of past sessions, with in-memory services.
+//! - [`artifact`] and [`memory`]: versioned artifacts (in memory or, with
+//!   `file-artifacts`, as files) and searchable memory of past sessions.
+//! - [`compaction`]: summarizing old events in long sessions.
 //! - [`plugin`]: runner-wide [`Plugin`](plugin::Plugin) hooks.
 //! - [`telemetry`]: the `tracing` spans `adkit` emits.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Persistent storage and ADK 2.0 graph workflows arrive in later
-//! milestones.
+//! ADK 2.0 graph workflows arrive in a later milestone.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -62,6 +63,7 @@
 
 pub mod agent;
 pub mod artifact;
+pub mod compaction;
 pub mod error;
 #[cfg(feature = "mcp")]
 pub mod mcp;
