@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M10).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M11).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -37,7 +37,11 @@
 //! - [`graph`]: ADK 2.0 graph workflows: nodes, routed edges, joins,
 //!   retries and pauses for human input.
 //! - [`plugin`]: runner-wide [`Plugin`](plugin::Plugin) hooks.
-//! - [`telemetry`]: the `tracing` spans `adkit` emits.
+//! - [`telemetry`]: the `tracing` spans `adkit` emits and, with `otel`, their
+//!   OTLP export.
+//! - `a2a` (feature `a2a`): serving agents and calling remote agents over the
+//!   Agent2Agent protocol.
+//! - `evaluation` (feature `eval`): scoring agents against ADK eval sets.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
 //! ```
@@ -61,10 +65,14 @@
 //! # }
 //! ```
 
+#[cfg(feature = "a2a")]
+pub mod a2a;
 pub mod agent;
 pub mod artifact;
 pub mod compaction;
 pub mod error;
+#[cfg(feature = "eval")]
+pub mod evaluation;
 pub mod graph;
 #[cfg(feature = "mcp")]
 pub mod mcp;

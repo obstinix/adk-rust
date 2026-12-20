@@ -13,6 +13,10 @@
 //!
 //! Spans nest: an invocation contains agent spans, which contain model and
 //! tool spans. Prompts, responses and tool arguments are never recorded.
+//! `chat` spans are of kind CLIENT (`otel.kind`), as the conventions specify
+//! for calls to a model service; the others are INTERNAL.
+//!
+//! With the `otel` feature, the `otel` module exports these spans over OTLP.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -72,6 +76,7 @@ pub(crate) fn model_span(model: &str) -> Span {
     tracing::info_span!(
         "chat",
         otel.name = %format!("chat {model}"),
+        otel.kind = "client",
         gen_ai.operation.name = "chat",
         gen_ai.request.model = model,
         gen_ai.usage.input_tokens = tracing::field::Empty,
@@ -87,4 +92,78 @@ pub(crate) fn tool_span(tool: &str, call_id: Option<&str>) -> Span {
         gen_ai.tool.name = tool,
         gen_ai.tool.call.id = call_id.unwrap_or_default(),
     )
+}
+
+/// OpenTelemetry export of `adkit`'s spans (feature `otel`).
+///
+/// [`otlp_tracer_provider`](otel::otlp_tracer_provider) builds a tracer
+/// provider that sends spans over OTLP (HTTP with protobuf) to the given
+/// endpoint or, without one, where the standard `OTEL_EXPORTER_OTLP_*`
+/// environment variables say (by default `http://localhost:4318/v1/traces`). [`layer`](otel::layer) turns a
+/// provider into a `tracing` layer:
+///
+/// ```no_run
+/// use tracing_subscriber::layer::SubscriberExt;
+///
+/// # fn main() -> adkit::Result<()> {
+/// let provider = adkit::telemetry::otel::otlp_tracer_provider("my-agent", None)?;
+/// let subscriber = tracing_subscriber::registry().with(adkit::telemetry::otel::layer(&provider));
+/// tracing::subscriber::set_global_default(subscriber).expect("no other subscriber");
+/// // ... run agents ...
+/// provider.shutdown().ok(); // flushes the remaining spans
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The exporter sends from a background thread with a blocking HTTP client,
+/// so it works with any async runtime. Any other OpenTelemetry exporter can
+/// be used with [`layer`](otel::layer) too.
+#[cfg(feature = "otel")]
+pub mod otel {
+    use opentelemetry::trace::TracerProvider as _;
+    use opentelemetry_otlp::WithExportConfig as _;
+    use opentelemetry_sdk::Resource;
+    use opentelemetry_sdk::trace::{SdkTracerProvider, Tracer};
+    use tracing_opentelemetry::OpenTelemetryLayer;
+    use tracing_subscriber::registry::LookupSpan;
+
+    pub use opentelemetry_sdk::trace::SdkTracerProvider as TracerProvider;
+
+    use crate::{Error, Result};
+
+    /// A tracer provider exporting spans over OTLP/HTTP in batches, with
+    /// `service.name` set to `service_name`.
+    ///
+    /// `endpoint` is the full traces URL, such as
+    /// `http://collector:4318/v1/traces`; `None` reads
+    /// `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`.
+    pub fn otlp_tracer_provider(
+        service_name: &str,
+        endpoint: Option<&str>,
+    ) -> Result<SdkTracerProvider> {
+        let mut builder = opentelemetry_otlp::SpanExporter::builder().with_http();
+        if let Some(endpoint) = endpoint {
+            builder = builder.with_endpoint(endpoint);
+        }
+        let exporter = builder
+            .build()
+            .map_err(|e| Error::Configuration(format!("cannot build the OTLP exporter: {e}")))?;
+        Ok(SdkTracerProvider::builder()
+            .with_batch_exporter(exporter)
+            .with_resource(
+                Resource::builder()
+                    .with_service_name(service_name.to_owned())
+                    .build(),
+            )
+            .build())
+    }
+
+    /// A `tracing` layer that records spans through `provider`, under the
+    /// instrumentation scope `adkit`.
+    pub fn layer<S>(provider: &SdkTracerProvider) -> OpenTelemetryLayer<S, Tracer>
+    where
+        S: tracing::Subscriber + for<'span> LookupSpan<'span>,
+    {
+        tracing_opentelemetry::layer().with_tracer(provider.tracer("adkit"))
+    }
 }

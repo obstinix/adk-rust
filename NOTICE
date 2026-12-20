@@ -7,4 +7,8 @@ related repositories, which are licensed under the Apache License, Version 2.0.
 Behavior is modeled on those projects; any code or text adapted from them
 retains its original copyright and license.
 
+The Porter stemmer in src/evaluation/rouge.rs is adapted from NLTK
+(nltk/stem/porter.py), Copyright (C) 2001-2026 NLTK Project, licensed under
+the Apache License, Version 2.0.
+
 adkit is not affiliated with or endorsed by Google LLC.

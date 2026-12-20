@@ -99,6 +99,16 @@ impl Runner {
         }
     }
 
+    /// The application name.
+    pub fn app_name(&self) -> &str {
+        &self.app_name
+    }
+
+    /// The root agent.
+    pub fn agent(&self) -> &Arc<dyn Agent> {
+        &self.agent
+    }
+
     /// The artifact service, if configured.
     pub fn artifact_service(&self) -> Option<&Arc<dyn ArtifactService>> {
         self.services.artifacts.as_ref()

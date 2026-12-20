@@ -6,6 +6,12 @@ all-features = true
 [advisories]
 # Fail on vulnerabilities and on unmaintained or yanked crates.
 yanked = "deny"
+ignore = [
+    # chrono is unmaintained (not vulnerable). The official A2A SDK
+    # (a2a-lf, a2a-pb, pbjson-types) depends on it, only with the optional
+    # `a2a` feature, and has no release without it. Revisit when it moves on.
+    { id = "RUSTSEC-2026-0543", reason = "required by the official A2A SDK (feature `a2a`)" },
+]
 
 [licenses]
 # Permissive licenses only; copyleft licenses need an explicit decision.

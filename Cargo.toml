@@ -31,16 +31,30 @@ file-artifacts = ["dep:tokio", "tokio/fs", "tokio/io-util"]
 # Session storage in SQLite or PostgreSQL through sqlx. Needs Rust 1.94.
 sqlite = ["dep:sqlx", "dep:tokio", "sqlx/any", "sqlx/runtime-tokio", "sqlx/sqlite"]
 postgres = ["dep:sqlx", "dep:tokio", "sqlx/any", "sqlx/runtime-tokio", "sqlx/postgres", "sqlx/tls-rustls-aws-lc-rs"]
+# Agent evaluation against ADK eval sets: `adkit::evaluation`.
+eval = ["dep:unicode-normalization"]
+# OpenTelemetry export of adkit's tracing spans (OTLP over HTTP).
+otel = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:tracing-opentelemetry", "dep:tracing-subscriber"]
+# Agent2Agent protocol: serve agents and call remote agents, through the
+# official a2a-rs SDK.
+a2a = ["dep:a2a", "dep:a2a-client", "dep:a2a-server", "dep:axum", "dep:tokio", "tokio/sync"]
 # Test helpers for downstream users: `adkit::testing::MockModel`.
 testing = []
 
 [dependencies]
+a2a = { package = "a2a-lf", version = "0.4.4", optional = true }
+a2a-client = { package = "a2a-client-lf", version = "0.3.1", default-features = false, features = ["rustls-tls"], optional = true }
+a2a-server = { package = "a2a-server-lf", version = "0.6.1", default-features = false, features = ["rustls-tls"], optional = true }
 anthropic = { version = "0.3", default-features = false, features = ["rustls"], optional = true }
 async-stream = "0.3"
+axum = { version = "0.8", default-features = false, optional = true }
 base64 = "0.22"
 bytes = { version = "1", optional = true }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 google-cloud-auth = { version = "1.20", default-features = false, features = ["default-rustls-provider"], optional = true }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"], optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls", "stream"], optional = true }
 rmcp = { version = "3.16", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"], optional = true }
 schemars = "1"
@@ -50,13 +64,19 @@ sqlx = { version = "0.9", default-features = false, optional = true }
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["process"], optional = true }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
+unicode-normalization = { version = "0.1", optional = true }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "testing"] }
 proptest = "1"
 rmcp = { version = "3.16", default-features = false, features = ["server", "client", "transport-async-rw"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
-tokio = { version = "1", features = ["io-util", "macros", "rt", "rt-multi-thread", "time"] }
 wiremock = "0.6"
 
 [package.metadata.docs.rs]

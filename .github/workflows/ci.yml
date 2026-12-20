@@ -54,7 +54,7 @@ jobs:
       matrix:
         include:
           - rust: "1.85"
-            features: --features gemini,openai,testing,file-artifacts
+            features: --features gemini,openai,testing,file-artifacts,eval,otel,a2a
           - rust: "1.88"
             features: --features gemini,openai,testing,mcp
           - rust: "1.93"
@@ -99,6 +99,39 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --features postgres --test session_service -- postgres_backend
+
+  # A2A against Google's ADK Python, in both directions. The Python agents
+  # use no model, so no secrets are needed.
+  a2a-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install "google-adk[a2a]==2.17.1" uvicorn
+      - run: cargo test --features a2a,testing --test a2a_interop --no-run
+      - name: Rust client, ADK Python server
+        run: |
+          python tests/interop/python_adk_server.py 8765 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8765/.well-known/agent-card.json > /dev/null && break
+            sleep 1
+          done
+          ADKIT_PYTHON_A2A_URL=http://127.0.0.1:8765 \
+            cargo test --features a2a,testing --test a2a_interop rust_client -- --ignored
+      - name: ADK Python client, Rust server
+        run: |
+          cargo test --features a2a,testing --test a2a_interop adk_python_client -- --ignored &
+          server=$!
+          for i in $(seq 1 120); do
+            curl -sf http://127.0.0.1:8766/.well-known/agent-card.json > /dev/null && break
+            sleep 1
+          done
+          python tests/interop/python_adk_client.py http://127.0.0.1:8766
+          wait $server
 
   docs:
     runs-on: ubuntu-latest

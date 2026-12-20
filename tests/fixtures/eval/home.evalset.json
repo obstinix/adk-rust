@@ -1,0 +1,39 @@
+{
+  "eval_set_id": "home",
+  "name": "Home automation",
+  "description": "Hand-written in ADK's eval set format.",
+  "eval_cases": [
+    {
+      "eval_id": "turn_off_device",
+      "conversation": [
+        {
+          "invocation_id": "e-1",
+          "user_content": {"role": "user", "parts": [{"text": "Turn off device_2."}]},
+          "final_response": {"role": "model", "parts": [{"text": "device_2 is now turned off."}]},
+          "intermediate_data": {
+            "tool_uses": [{"name": "set_device", "args": {"device_id": "device_2", "status": "OFF"}}],
+            "tool_responses": [],
+            "intermediate_responses": []
+          }
+        }
+      ],
+      "session_input": {"app_name": "home", "user_id": "user", "state": {}}
+    },
+    {
+      "eval_id": "temperature_two_turns",
+      "conversation": [
+        {
+          "user_content": {"role": "user", "parts": [{"text": "What is the temperature in the living room?"}]},
+          "final_response": {"role": "model", "parts": [{"text": "The living room is 22 degrees Celsius."}]},
+          "intermediate_data": {"tool_uses": [{"name": "get_temperature", "args": {"room": "living room"}}]}
+        },
+        {
+          "user_content": {"role": "user", "parts": [{"text": "Thanks!"}]},
+          "final_response": {"role": "model", "parts": [{"text": "You're welcome, Ada."}]},
+          "intermediate_data": {"tool_uses": []}
+        }
+      ],
+      "session_input": {"app_name": "home", "user_id": "user", "state": {"user_name": "Ada"}}
+    }
+  ]
+}
