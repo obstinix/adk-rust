@@ -4,8 +4,8 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M11).** This version provides the
-//! foundation the agent runtime is built on:
+//! **Version 0.2.** The API may still change before 1.0; breaking changes
+//! bump the minor version. The modules:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
 //!   JSON-compatible with Gemini and ADK.
@@ -64,6 +64,8 @@
 //! # Ok(())
 //! # }
 //! ```
+
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "a2a")]
 pub mod a2a;

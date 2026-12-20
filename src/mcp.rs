@@ -79,14 +79,31 @@ const INHERITED_ENV: &[&str] = &["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "US
 
 /// A server run as a child process that speaks MCP over stdin and stdout.
 ///
-/// Its stderr goes to this process's stderr.
-#[derive(Clone, Debug)]
+/// Its stderr goes to this process's stderr. `Debug` output shows the names
+/// of the environment variables set, not their values, which often hold
+/// credentials.
+#[derive(Clone)]
 pub struct StdioServer {
     program: OsString,
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     inherit: Vec<OsString>,
     cwd: Option<PathBuf>,
+}
+
+impl fmt::Debug for StdioServer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StdioServer")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field(
+                "env",
+                &self.env.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            )
+            .field("inherit", &self.inherit)
+            .field("cwd", &self.cwd)
+            .finish()
+    }
 }
 
 impl StdioServer {
@@ -463,6 +480,14 @@ impl std::error::Error for McpToolError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_hides_environment_values() {
+        let server = StdioServer::new("server").env("API_TOKEN", "s3cret-value");
+        let debug = format!("{server:?}");
+        assert!(debug.contains("API_TOKEN"), "{debug}");
+        assert!(!debug.contains("s3cret-value"), "{debug}");
+    }
 
     #[test]
     fn model_names_are_sanitized() {

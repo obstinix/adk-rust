@@ -1,6 +1,6 @@
 [package]
 name = "adkit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -9,8 +9,19 @@ repository = "https://github.com/obstinix/adk-rust"
 readme = "README.md"
 keywords = ["ai", "agents", "llm", "adk", "gemini"]
 categories = ["asynchronous", "api-bindings"]
-# Publishing to crates.io is a separate, explicit release step.
-publish = false
+documentation = "https://docs.rs/adkit"
+# crates.io only. Publishing is a manual step; see RELEASING.md.
+publish = ["crates-io"]
+include = [
+    "/src",
+    "/examples",
+    "/tests",
+    "/Cargo.toml",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/NOTICE",
+]
 
 [features]
 default = ["gemini"]
@@ -81,6 +92,7 @@ wiremock = "0.6"
 
 [package.metadata.docs.rs]
 all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.rust]
 unsafe_code = "forbid"

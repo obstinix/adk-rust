@@ -45,6 +45,7 @@ jobs:
       - run: cargo test --all-features
       - run: cargo test --no-default-features
       - run: cargo run --example custom_agent
+      - run: cargo run --example graph_approval
 
   # The core needs Rust 1.85; some optional features need newer releases
   # because their dependencies do.
@@ -133,6 +134,26 @@ jobs:
           python tests/interop/python_adk_client.py http://127.0.0.1:8766
           wait $server
 
+  # Breaking API changes compared with the latest release on crates.io.
+  # Skipped until the first release is published.
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - name: Compare with the latest release
+        run: |
+          if curl -sf -A "adkit-ci (https://github.com/obstinix/adk-rust)" \
+              https://crates.io/api/v1/crates/adkit > /dev/null; then
+            cargo semver-checks --all-features
+          else
+            echo "::notice::adkit is not on crates.io yet; nothing to compare with."
+          fi
+
   docs:
     runs-on: ubuntu-latest
     env:
@@ -140,6 +161,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --no-deps --all-features
+
+  # The documentation as docs.rs builds it: nightly, all features, feature
+  # badges.
+  docs-rs:
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: --cfg docsrs -D warnings
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps --all-features
 
