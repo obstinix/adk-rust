@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M10 (milestone 10 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M11 (milestone 11 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -30,8 +30,9 @@ change before 1.0.
 | M7 | Memory and artifacts | done |
 | M8 | MCP tools and more model providers | done |
 | M9 | Persistent sessions, file artifacts, context compaction | done |
-| M10 | ADK 2.0 graph workflows | **done** |
-| M11 | A2A, OpenTelemetry export, evaluation | next |
+| M10 | ADK 2.0 graph workflows | done |
+| M11 | A2A, OpenTelemetry export, evaluation | **done** |
+| M12 | Release preparation | next |
 
 ## What works today
 
@@ -70,7 +71,17 @@ change before 1.0.
   ADK's first-answer-wins semantics.
 - **Observability:** `tracing` spans named after the OpenTelemetry GenAI
   conventions (`invoke_agent`, `chat`, `execute_tool`) with token usage;
-  prompts and arguments are never recorded.
+  prompts and arguments are never recorded. The `otel` feature exports them
+  over OTLP.
+- **A2A:** `A2aServer` serves any agent over the Agent2Agent protocol
+  (JSON-RPC, HTTP+JSON, agent card) and `RemoteA2aAgent` calls remote agents,
+  through the official `a2a-rs` SDK (`a2a` feature). Tool calls, streaming
+  and requests for input cross the protocol with ADK's conventions; tested in
+  both directions against ADK Python.
+- **Evaluation:** `AgentEvaluator` replays ADK eval sets (`*.evalset.json`)
+  against an agent and scores tool trajectories and response match (ROUGE-1,
+  matching ADK Python's scores), with ADK's `eval_config.json` (`eval`
+  feature).
 - **Runner:** runs an agent for one user turn, stores every complete event
   before the agent continues, creates sessions on demand, and offers `ask()`
   for the common text-in, text-out case. Dropping the event stream cancels
@@ -136,8 +147,9 @@ cargo run --example graph_approval
 ```
 
 Not yet: tool confirmation (human approval), MCP resources and prompts,
-token-based compaction, persistent memory, and, in graph workflows, nested
-workflows, dynamic nodes and input/output schemas.
+token-based compaction, persistent memory; in graph workflows, nested
+workflows, dynamic nodes and input/output schemas; in evaluation, LLM-judged
+metrics and user simulation; A2A push notifications.
 
 ## Cargo features
 
@@ -151,6 +163,9 @@ workflows, dynamic nodes and input/output schemas.
 | `sqlite` | no | `session::SqlSessionService` for SQLite, through `sqlx` | 1.94 |
 | `postgres` | no | `session::SqlSessionService` for PostgreSQL, through `sqlx` | 1.94 |
 | `file-artifacts` | no | `artifact::FileArtifactService` | 1.85 |
+| `eval` | no | `evaluation`: eval sets, trajectory and ROUGE-1 metrics | 1.85 |
+| `otel` | no | `telemetry::otel`: OTLP export of the spans | 1.85 |
+| `a2a` | no | `a2a`: serve and call agents over A2A, through `a2a-rs` | 1.85 |
 | `testing` | no | `testing::MockModel` | 1.85 |
 
 The Rust column is the minimum version with that feature enabled; the

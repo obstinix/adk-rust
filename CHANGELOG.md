@@ -8,6 +8,22 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `a2a` (feature `a2a`, through the official `a2a-rs` SDK, A2A protocol
+  1.0): `A2aServer` (JSON-RPC and HTTP+JSON bindings and the agent card as an
+  `axum` router), `A2aExecutor`, `agent_card`, and `RemoteA2aAgent`. Parts and
+  metadata follow ADK's conventions; streaming, input-required tasks and
+  failures are mapped both ways. Interop tests against ADK Python 2.17.1 in
+  both directions (CI job `a2a-interop`).
+- `telemetry::otel` (feature `otel`): `otlp_tracer_provider` (OTLP over
+  HTTP) and `layer` for `tracing-subscriber`. `chat` spans now have span kind
+  CLIENT.
+- `evaluation` (feature `eval`): `EvalSet` and `EvalConfig` in ADK's JSON
+  formats, `AgentEvaluator`, the `tool_trajectory_avg_score` (EXACT, IN_ORDER,
+  ANY_ORDER) and `response_match_score` metrics, and `rouge1` with a port of
+  NLTK's Porter stemmer, checked against values computed by ADK's Python
+  dependencies.
+- `Runner::app_name` and `Runner::agent`.
+
 - `graph`: ADK 2.0 graph workflows. `Workflow` (an `Agent`) and
   `WorkflowBuilder` with plain, routed (`route`) and default
   (`default_route`) edges, loops, fan-out on separate branches, join nodes,
