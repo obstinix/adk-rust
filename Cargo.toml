@@ -1,0 +1,32 @@
+[package]
+name = "adkit"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "An unofficial, community-maintained Rust implementation of the Agent Development Kit (ADK) architecture."
+repository = "https://github.com/obstinix/adk-rust"
+readme = "README.md"
+keywords = ["ai", "agents", "llm", "adk", "gemini"]
+categories = ["asynchronous", "api-bindings"]
+# Not ready for crates.io until the Tier 1 milestone (v0.1.0) is complete.
+publish = false
+
+[dependencies]
+base64 = "0.22"
+futures = { version = "0.3", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+proptest = "1"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

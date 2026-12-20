@@ -1,0 +1,233 @@
+//! Time and identifier sources.
+//!
+//! Every event id, session id and timestamp `adkit` creates comes from a
+//! [`Platform`]. Production code uses [`Platform::system`]; tests inject a
+//! [`ManualClock`] and [`SequentialIds`] so event logs are reproducible.
+
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+/// A point in time, stored as seconds since the Unix epoch.
+///
+/// Serializes as a JSON number of (fractional) seconds, matching the
+/// `timestamp` field of ADK Python's `Event` and `Session.last_update_time`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Timestamp(f64);
+
+impl Timestamp {
+    /// The Unix epoch.
+    pub const EPOCH: Timestamp = Timestamp(0.0);
+
+    /// Creates a timestamp from seconds since the Unix epoch.
+    pub const fn from_secs_f64(secs: f64) -> Self {
+        Timestamp(secs)
+    }
+
+    /// Returns the seconds since the Unix epoch.
+    pub const fn as_secs_f64(self) -> f64 {
+        self.0
+    }
+
+    /// Converts a [`SystemTime`]. Times before the epoch become negative.
+    pub fn from_system_time(t: SystemTime) -> Self {
+        match t.duration_since(UNIX_EPOCH) {
+            Ok(d) => Timestamp(d.as_secs_f64()),
+            Err(e) => Timestamp(-e.duration().as_secs_f64()),
+        }
+    }
+
+    /// Converts to a [`SystemTime`].
+    pub fn to_system_time(self) -> SystemTime {
+        if self.0 >= 0.0 {
+            UNIX_EPOCH + Duration::from_secs_f64(self.0)
+        } else {
+            UNIX_EPOCH - Duration::from_secs_f64(-self.0)
+        }
+    }
+}
+
+/// A source of the current time.
+pub trait Clock: Send + Sync + 'static {
+    /// Returns the current time.
+    fn now(&self) -> Timestamp;
+}
+
+/// A source of unique identifiers for events and sessions.
+pub trait IdGenerator: Send + Sync + 'static {
+    /// Returns a new identifier, distinct from every earlier one.
+    fn new_id(&self) -> String;
+}
+
+/// The wall clock.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_system_time(SystemTime::now())
+    }
+}
+
+/// Random UUID v4 identifiers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UuidV4;
+
+impl IdGenerator for UuidV4 {
+    fn new_id(&self) -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+}
+
+/// A clock that only moves when told to. Intended for tests.
+#[derive(Debug, Default)]
+pub struct ManualClock {
+    now: Mutex<f64>,
+}
+
+impl ManualClock {
+    /// Creates a clock stopped at `start`.
+    pub fn new(start: Timestamp) -> Self {
+        ManualClock {
+            now: Mutex::new(start.0),
+        }
+    }
+
+    /// Moves the clock forward by `secs` seconds.
+    pub fn advance(&self, secs: f64) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) += secs;
+    }
+
+    /// Sets the clock to `t`.
+    pub fn set(&self, t: Timestamp) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) = t.0;
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> Timestamp {
+        Timestamp(*self.now.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+/// Identifiers `"{prefix}-1"`, `"{prefix}-2"`, ... Intended for tests.
+#[derive(Debug)]
+pub struct SequentialIds {
+    prefix: String,
+    next: AtomicU64,
+}
+
+impl SequentialIds {
+    /// Creates a generator whose ids start with `prefix`.
+    pub fn new(prefix: impl Into<String>) -> Self {
+        SequentialIds {
+            prefix: prefix.into(),
+            next: AtomicU64::new(1),
+        }
+    }
+}
+
+impl IdGenerator for SequentialIds {
+    fn new_id(&self) -> String {
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        format!("{}-{n}", self.prefix)
+    }
+}
+
+/// A [`Clock`] and an [`IdGenerator`], cheap to clone and share.
+#[derive(Clone)]
+pub struct Platform {
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGenerator>,
+}
+
+impl Platform {
+    /// The wall clock and random UUID v4 ids.
+    pub fn system() -> Self {
+        Platform::new(SystemClock, UuidV4)
+    }
+
+    /// A platform from the given clock and id generator.
+    pub fn new(clock: impl Clock, ids: impl IdGenerator) -> Self {
+        Platform {
+            clock: Arc::new(clock),
+            ids: Arc::new(ids),
+        }
+    }
+
+    /// A platform from already-shared parts, so a test can keep a handle to
+    /// its [`ManualClock`].
+    pub fn from_arcs(clock: Arc<dyn Clock>, ids: Arc<dyn IdGenerator>) -> Self {
+        Platform { clock, ids }
+    }
+
+    /// Returns the current time.
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    /// Returns a new unique identifier.
+    pub fn new_id(&self) -> String {
+        self.ids.new_id()
+    }
+}
+
+impl Default for Platform {
+    fn default() -> Self {
+        Platform::system()
+    }
+}
+
+impl fmt::Debug for Platform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Platform").finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timestamp_round_trips_through_system_time() {
+        let t = Timestamp::from_secs_f64(1_700_000_000.25);
+        let back = Timestamp::from_system_time(t.to_system_time());
+        assert!((back.as_secs_f64() - t.as_secs_f64()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn negative_timestamps_are_supported() {
+        let t = Timestamp::from_secs_f64(-10.5);
+        let back = Timestamp::from_system_time(t.to_system_time());
+        assert!((back.as_secs_f64() + 10.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn timestamp_serializes_as_number() {
+        let t = Timestamp::from_secs_f64(12.5);
+        assert_eq!(serde_json::to_string(&t).unwrap(), "12.5");
+        let back: Timestamp = serde_json::from_str("12.5").unwrap();
+        assert_eq!(back, t);
+    }
+
+    #[test]
+    fn manual_clock_and_sequential_ids_are_deterministic() {
+        let clock = Arc::new(ManualClock::new(Timestamp::from_secs_f64(100.0)));
+        let platform = Platform::from_arcs(clock.clone(), Arc::new(SequentialIds::new("ev")));
+        assert_eq!(platform.now().as_secs_f64(), 100.0);
+        clock.advance(1.5);
+        assert_eq!(platform.now().as_secs_f64(), 101.5);
+        assert_eq!(platform.new_id(), "ev-1");
+        assert_eq!(platform.new_id(), "ev-2");
+    }
+
+    #[test]
+    fn uuid_ids_are_unique() {
+        let p = Platform::system();
+        assert_ne!(p.new_id(), p.new_id());
+    }
+}

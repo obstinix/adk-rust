@@ -1,0 +1,33 @@
+{
+  "modelVersion": "gemini-2.5-flash",
+  "content": {
+    "parts": [
+      {
+        "functionCall": {
+          "id": "adk-6f1c2a",
+          "args": { "city": "Paris" },
+          "name": "get_weather"
+        },
+        "thoughtSignature": "c2lnbmF0dXJl"
+      }
+    ],
+    "role": "model"
+  },
+  "finishReason": "STOP",
+  "usageMetadata": {
+    "candidatesTokenCount": 7,
+    "promptTokenCount": 42,
+    "totalTokenCount": 49
+  },
+  "invocationId": "e-8d1f0b6a",
+  "author": "weather_agent",
+  "actions": {
+    "stateDelta": {},
+    "artifactDelta": {},
+    "requestedAuthConfigs": {},
+    "requestedToolConfirmations": {}
+  },
+  "nodeInfo": { "path": "" },
+  "id": "0b2c5f8e-2f43-4e2a-9d0c-1f6e1d2c3b4a",
+  "timestamp": 1766230000.123456
+}

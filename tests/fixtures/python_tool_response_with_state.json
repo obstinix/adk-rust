@@ -1,0 +1,34 @@
+{
+  "content": {
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "adk-6f1c2a",
+          "name": "get_weather",
+          "response": { "temp_c": 21, "conditions": "sunny" }
+        }
+      }
+    ],
+    "role": "user"
+  },
+  "invocationId": "e-8d1f0b6a",
+  "author": "weather_agent",
+  "actions": {
+    "skipSummarization": true,
+    "stateDelta": {
+      "last_city": "Paris",
+      "user:units": "metric",
+      "app:requests": 12
+    },
+    "artifactDelta": { "report.txt": 2 },
+    "transferToAgent": "summarizer",
+    "escalate": false,
+    "requestedAuthConfigs": {},
+    "requestedToolConfirmations": {}
+  },
+  "longRunningToolIds": ["adk-6f1c2a"],
+  "branch": "root.weather_agent",
+  "nodeInfo": { "path": "" },
+  "id": "7a9e1d2c-0000-4000-8000-000000000001",
+  "timestamp": 1766230001.5
+}
