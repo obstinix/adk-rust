@@ -238,6 +238,9 @@ h1 { font-size: var(--step-display); font-weight: 500; line-height: 0.98; letter
   .proof-names { justify-content: flex-start; }
 }
 @media (max-width: 40rem) {
+  [data-ui].turn { padding: 1.25rem; gap: 1rem; }
+  [data-ui] .turn-log, [data-ui] .turn-controls { min-height: 0; }
+  .hero-stage { min-height: 0; }
   .shots { grid-template-columns: 1fr; }
   .picker { grid-template-columns: 1fr; min-height: 0; }
   [data-ui].picker-out { padding: 1.5rem; }
