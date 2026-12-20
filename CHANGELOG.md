@@ -8,6 +8,28 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `tool::Toolset`: groups of tools resolved before each model call;
+  `LlmAgentBuilder::toolset` and `shared_toolset`.
+- `mcp::McpToolset` (feature `mcp`, through `rmcp`): the tools of an MCP
+  server over stdio (`StdioServer`, environment allowlist) or streamable
+  HTTP (`HttpServer`, bearer token), or any `rmcp` transport; tool filter
+  and name prefix; reconnects after a failure.
+- `model::openai::OpenAi` (feature `openai`): OpenAI-compatible chat
+  completions with tools, images, PDFs and audio input, JSON output,
+  streaming with usage, and `reasoning_content` as thoughts.
+- `model::anthropic::Claude` (feature `anthropic`, through Anthropic's
+  official Rust SDK): tools, signed thinking kept across tool use, images
+  and PDFs, structured output, streaming, and refusals as error responses.
+- Gemini on Vertex AI: `GeminiBuilder::vertex` and `access_token_source`,
+  `StaticToken`, the `AccessTokenSource` trait, and
+  `Gemini::vertex_from_env` (feature `vertex`, Application Default
+  Credentials through `google-cloud-auth`).
+
+### Changed
+
+- Features `mcp`, `vertex` and `anthropic` need Rust 1.88, 1.93 and 1.94.1;
+  the core still needs 1.85.
+
 - `artifact`: the `ArtifactService` trait, `ArtifactKey` and
   `InMemoryArtifactService`: versioned artifacts (from 0), session-scoped or
   user-scoped (`user:` names), with path validation.

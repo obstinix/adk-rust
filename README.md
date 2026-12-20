@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M7 (milestone 7 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M8 (milestone 8 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -27,8 +27,9 @@ change before 1.0.
 | M4 | Sequential and custom agents → v0.1.0 | done |
 | M5 | Parallel and loop agents, delegation between agents | done |
 | M6 | Plugins, tracing spans, cancellation signal, streaming parity | done |
-| M7 | Memory and artifacts | **done** |
-| M8 | MCP tools and more model providers | next |
+| M7 | Memory and artifacts | done |
+| M8 | MCP tools and more model providers | **done** |
+| M9 | Persistent sessions and context compaction | next |
 
 ## What works today
 
@@ -45,7 +46,11 @@ change before 1.0.
   agent like a function, in an isolated session.
 - **Tools:** `FunctionTool` from a typed async closure; the argument schema
   is derived with `schemars`. Several calls in one model turn run
-  concurrently. Tool errors are reported back to the model.
+  concurrently. Tool errors are reported back to the model. `Toolset`s
+  supply tools resolved at each model call.
+- **MCP:** `McpToolset` (`mcp` feature) offers the tools of an MCP server,
+  started as a child process (stdio, with an environment allowlist) or
+  reached over streamable HTTP, with name filtering and prefixes.
 - **Artifacts and memory:** versioned session and user artifacts saved from
   tools and callbacks (recorded in events), `LoadArtifactsTool` to show them
   to the model, and searchable memory of past sessions through
@@ -61,8 +66,11 @@ change before 1.0.
   for the common text-in, text-out case. Dropping the event stream cancels
   the turn, including running tools; `ctx.done()` lets background work
   notice.
-- **Models:** the `Model` trait and a Gemini Developer API client (`gemini`
-  feature, on by default) with function calling and SSE streaming.
+- **Models:** the `Model` trait and three clients, all with function calling
+  and streaming: Gemini (Developer API key, or Vertex AI with an access token
+  source or Application Default Credentials), any OpenAI-compatible chat
+  completions API (OpenAI, Ollama, vLLM, OpenRouter, ...), and Claude through
+  Anthropic's official Rust SDK.
 - **Sessions:** `Event`/`EventActions`, scoped state (`app:`, `user:`,
   session, `temp:`), the `SessionService` trait and an in-memory service.
 - **Testing:** `MockModel` (`testing` feature), and an injectable clock and
@@ -110,17 +118,23 @@ and [`custom_agent`](examples/custom_agent.rs), which runs offline:
 cargo run --example custom_agent
 ```
 
-Not yet: MCP, persistent storage, tool confirmation (human approval),
-other model providers, and ADK 2.0 graph workflows.
+Not yet: persistent storage, tool confirmation (human approval), MCP
+resources and prompts, and ADK 2.0 graph workflows.
 
 ## Cargo features
 
-| Feature | Default | What it adds |
-|---|---|---|
-| `gemini` | yes | `model::Gemini` (pulls in `reqwest` with rustls) |
-| `testing` | no | `testing::MockModel` |
+| Feature | Default | What it adds | Rust |
+|---|---|---|---|
+| `gemini` | yes | `model::Gemini` (pulls in `reqwest` with rustls) | 1.85 |
+| `openai` | no | `model::openai::OpenAi`, for OpenAI-compatible APIs | 1.85 |
+| `mcp` | no | `mcp::McpToolset`, through the official `rmcp` SDK | 1.88 |
+| `vertex` | no | `Gemini::vertex_from_env` (Application Default Credentials) | 1.93 |
+| `anthropic` | no | `model::anthropic::Claude`, through the official `anthropic` SDK (beta) | 1.94.1 |
+| `testing` | no | `testing::MockModel` | 1.85 |
 
-With `default-features = false` the crate has no HTTP stack.
+The Rust column is the minimum version with that feature enabled; the
+newer requirements come from those dependencies. With
+`default-features = false` the crate has no HTTP stack.
 
 ```rust
 use adkit::prelude::*;
@@ -147,8 +161,8 @@ async fn main() -> adkit::Result<()> {
 The architecture, comparison with the official SDKs, dependency choices and
 roadmap are in [docs/research/m0-research-report.md](docs/research/m0-research-report.md).
 
-- Edition 2024, minimum Rust version 1.85.
-- One crate; optional integrations will be Cargo features.
+- Edition 2024, minimum Rust version 1.85 (higher for some features, see above).
+- One crate; optional integrations are Cargo features.
 - Traits that may be used as `dyn` objects return boxed futures and streams.
 
 ## License
