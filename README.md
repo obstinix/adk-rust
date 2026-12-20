@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M9 (milestone 9 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M10 (milestone 10 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -29,8 +29,9 @@ change before 1.0.
 | M6 | Plugins, tracing spans, cancellation signal, streaming parity | done |
 | M7 | Memory and artifacts | done |
 | M8 | MCP tools and more model providers | done |
-| M9 | Persistent sessions, file artifacts, context compaction | **done** |
-| M10 | ADK 2.0 graph workflows | next |
+| M9 | Persistent sessions, file artifacts, context compaction | done |
+| M10 | ADK 2.0 graph workflows | **done** |
+| M11 | A2A, OpenTelemetry export, evaluation | next |
 
 ## What works today
 
@@ -41,6 +42,13 @@ change before 1.0.
 - **Workflows:** `SequentialAgent` (pipeline), `ParallelAgent` (concurrent
   branches with isolated history) and `LoopAgent` (repeat until
   `ExitLoopTool` or a limit).
+- **Graph workflows (ADK 2.0):** `graph::Workflow` connects nodes (async
+  functions, agents, or your own `Node` impls) with plain, routed and
+  default edges, including loops. Fan-out runs nodes concurrently on
+  separate branches; join nodes wait for all their inputs. Per-node retry
+  with backoff, timeouts and a concurrency limit. A node can ask the user
+  for input: the workflow saves its progress in session state, ends the
+  turn, and resumes from the user's answer, even after a restart.
 - **Multi-agent:** LLM agents with sub-agents get a `transfer_to_agent` tool
   and hand the conversation to the best-suited agent, which keeps later
   turns while it can transfer back. `AgentTool` lets a model call another
@@ -118,15 +126,18 @@ async fn main() -> adkit::Result<()> {
 }
 ```
 
-More examples: [`sequential`](examples/sequential.rs) (a Gemini pipeline)
-and [`custom_agent`](examples/custom_agent.rs), which runs offline:
+More examples: [`sequential`](examples/sequential.rs) (a Gemini pipeline),
+and two that run offline: [`custom_agent`](examples/custom_agent.rs) and
+[`graph_approval`](examples/graph_approval.rs), a graph workflow that pauses
+for a person's approval:
 
 ```sh
-cargo run --example custom_agent
+cargo run --example graph_approval
 ```
 
 Not yet: tool confirmation (human approval), MCP resources and prompts,
-token-based compaction, persistent memory, and ADK 2.0 graph workflows.
+token-based compaction, persistent memory, and, in graph workflows, nested
+workflows, dynamic nodes and input/output schemas.
 
 ## Cargo features
 

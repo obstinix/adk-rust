@@ -8,6 +8,23 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `graph`: ADK 2.0 graph workflows. `Workflow` (an `Agent`) and
+  `WorkflowBuilder` with plain, routed (`route`) and default
+  (`default_route`) edges, loops, fan-out on separate branches, join nodes,
+  per-node `retry` (`RetryPolicy`, ADK's backoff defaults), `timeout`,
+  `max_concurrency` and `rerun_on_resume`. The `Node` trait, `NodeContext`,
+  `FnNode` with `NodeOutput`, and `AgentNode`. Human input:
+  `NodeContext::request_input` (`RequestInput`, an `adk_request_input`
+  long-running call) pauses the workflow, which saves its progress in
+  session state and resumes from the user's function response or text
+  reply.
+- `Event::output`, `Event::routes` and `Event::node_info` (`NodeInfo`), with
+  ADK's JSON names; `Event::with_output` and `with_route`.
+- `Clock::sleep` (default: a parked thread, no runtime needed) and
+  `Platform::sleep`.
+- `Error::Node`, `Error::Workflow` and `Error::Timeout`.
+- Example `graph_approval`.
+
 - `session::SqlSessionService` (features `sqlite` and `postgres`, through
   `sqlx`): sessions, events and scoped state in SQL tables created on
   connect; one row per state key so concurrent writers never lose updates;
