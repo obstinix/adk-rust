@@ -6,7 +6,21 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
+First usable version: the ADK core (Tier 1). Not yet published to crates.io.
+
 ### Added
+
+- `agent::SequentialAgent`: runs sub-agents in order within one invocation,
+  with before/after-agent callbacks; stops when a sub-agent fails or ends
+  the invocation.
+- `agent::FnAgent`: a custom agent from a closure that returns an event
+  stream.
+- The runner and `SequentialAgent` attribute events without an author to
+  the agent that produced them.
+- Examples: `weather` (Gemini + a function tool), `sequential` (Gemini
+  pipeline with `output_key`), `custom_agent` (offline; CI runs it).
 
 - `agent`: the `Agent` trait (`run` returns an event stream), `LlmAgent` and
   its builder: templated or computed instructions, tools, generation

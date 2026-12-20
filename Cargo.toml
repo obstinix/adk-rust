@@ -1,6 +1,6 @@
 [package]
 name = "adkit"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -9,7 +9,7 @@ repository = "https://github.com/obstinix/adk-rust"
 readme = "README.md"
 keywords = ["ai", "agents", "llm", "adk", "gemini"]
 categories = ["asynchronous", "api-bindings"]
-# Not ready for crates.io until the Tier 1 milestone (v0.1.0) is complete.
+# Publishing to crates.io is a separate, explicit release step.
 publish = false
 
 [features]
@@ -48,4 +48,8 @@ all = { level = "warn", priority = -1 }
 
 [[example]]
 name = "weather"
+required-features = ["gemini"]
+
+[[example]]
+name = "sequential"
 required-features = ["gemini"]

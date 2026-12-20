@@ -15,22 +15,24 @@ translated from Python.
 
 ## Status
 
-**Pre-release, milestone M3 of 12.** Not on crates.io yet. Nothing here is a
-stable API.
+**v0.1.0, milestone M4 of 12.** Not on crates.io yet. The API may still
+change before 1.0.
 
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Research and architecture ([report](docs/research/m0-research-report.md)) | done |
 | M1 | Content types, events, scoped state, session service | done |
 | M2 | Model trait and Gemini client | done |
-| M3 | LLM agent, function tools, runner | **done** |
-| M4 | Sequential and custom agents → v0.1.0 | next |
+| M3 | LLM agent, function tools, runner | done |
+| M4 | Sequential and custom agents → v0.1.0 | **done** |
+| M5 | Parallel and loop agents, delegation between agents | next |
 
 ## What works today
 
 - **Agents:** `LlmAgent` with templated instructions (`{key}` from session
   state), tools, `output_key`, and before/after callbacks for the agent, each
-  model call and each tool call.
+  model call and each tool call. `SequentialAgent` runs agents as a
+  pipeline; `FnAgent` and hand-written `Agent` impls add custom steps.
 - **Tools:** `FunctionTool` from a typed async closure; the argument schema
   is derived with `schemars`. Several calls in one model turn run
   concurrently. Tool errors are reported back to the model.
@@ -80,8 +82,15 @@ async fn main() -> adkit::Result<()> {
 }
 ```
 
-Not yet: workflow agents (sequential, parallel, loop), delegation between
-agents, plugins, memory, artifacts, MCP and other model providers.
+More examples: [`sequential`](examples/sequential.rs) (a Gemini pipeline)
+and [`custom_agent`](examples/custom_agent.rs), which runs offline:
+
+```sh
+cargo run --example custom_agent
+```
+
+Not yet: parallel and loop agents, delegation between agents, plugins,
+memory, artifacts, MCP and other model providers.
 
 ## Cargo features
 
