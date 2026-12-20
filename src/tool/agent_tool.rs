@@ -23,8 +23,9 @@ use crate::types::{Content, JsonObject, PartData};
 /// over the conversation. It runs in a separate, temporary session that
 /// starts with a copy of the caller's state (`temp:` values included) and an
 /// empty history, so it sees only the request. State changes it makes are
-/// copied back into the caller's session, and the caller's runner plugins
-/// apply to the nested run too. The result is the text of the
+/// copied back into the caller's session. The caller's runner plugins and
+/// memory service apply to the nested run too; its artifact service does not
+/// yet (ADK Python forwards artifacts to the caller's session). The result is the text of the
 /// wrapped agent's last message (or its last error message), returned as
 /// `{"result": "..."}`.
 ///
@@ -139,6 +140,9 @@ impl Tool for AgentTool {
                 .platform(platform);
             for plugin in invocation.plugins().to_vec() {
                 builder = builder.shared_plugin(plugin);
+            }
+            if let Some(memory) = invocation.services().memory.clone() {
+                builder = builder.shared_memory_service(memory);
             }
             let runner = builder.build()?;
             let config = RunConfig::default().max_llm_calls(invocation.run_config().max_llm_calls);

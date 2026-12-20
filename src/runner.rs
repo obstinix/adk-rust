@@ -6,11 +6,14 @@ use std::sync::Arc;
 use async_stream::try_stream;
 use futures::StreamExt;
 
+use crate::agent::Services;
 use crate::agent::run_traced;
 use crate::agent::tree::agent_to_run;
 use crate::agent::{
     Agent, EventStream, InvocationContext, RunConfig, SessionHandle, validate_agent_tree,
 };
+use crate::artifact::ArtifactService;
+use crate::memory::MemoryService;
 use crate::platform::Platform;
 use crate::plugin::{Plugin, Plugins};
 use crate::session::{
@@ -60,7 +63,7 @@ pub struct Runner {
     session_service: Arc<dyn SessionService>,
     platform: Platform,
     auto_create_session: bool,
-    plugins: Plugins,
+    services: Services,
 }
 
 impl fmt::Debug for Runner {
@@ -88,7 +91,21 @@ impl Runner {
             platform: Platform::system(),
             auto_create_session: true,
             plugins: Vec::new(),
+            artifacts: None,
+            memory: None,
         }
+    }
+
+    /// The artifact service, if configured.
+    pub fn artifact_service(&self) -> Option<&Arc<dyn ArtifactService>> {
+        self.services.artifacts.as_ref()
+    }
+
+    /// The memory service, if configured. Call
+    /// [`MemoryService::add_session_to_memory`] on it to turn a finished
+    /// session into memory.
+    pub fn memory_service(&self) -> Option<&Arc<dyn MemoryService>> {
+        self.services.memory.as_ref()
     }
 
     /// The session service in use.
@@ -152,15 +169,15 @@ impl Runner {
                     Some(message.clone()),
                     config.clone(),
                     this.platform.clone(),
-                    this.plugins.clone(),
+                    this.services.clone(),
                 )
             };
 
             let mut message = message;
             message.role = Some(Role::User);
             let (mut ctx, mut _done) = new_context(&message);
-            if !this.plugins.is_empty() {
-                let replaced = this.plugins.on_user_message(&ctx, message.clone()).await?;
+            if !this.services.plugins.is_empty() {
+                let replaced = this.services.plugins.on_user_message(&ctx, message.clone()).await?;
                 if replaced != message {
                     message = replaced;
                     message.role = Some(Role::User);
@@ -171,13 +188,13 @@ impl Runner {
             user_event.actions.state_delta = state_delta;
             handle.append(this.session_service.as_ref(), user_event).await?;
 
-            if let Some(content) = this.plugins.before_run(&ctx).await? {
+            if let Some(content) = this.services.plugins.before_run(&ctx).await? {
                 let event = Event::new(&this.platform, &invocation_id, "model").with_content(content);
                 yield handle.append(this.session_service.as_ref(), event).await?;
             } else {
                 let mut events = run_traced(&agent_to_run, ctx.clone());
                 while let Some(event) = events.next().await {
-                    let event = this.plugins.on_event(&ctx, event?).await?;
+                    let event = this.services.plugins.on_event(&ctx, event?).await?;
                     if event.partial {
                         yield event;
                     } else {
@@ -185,7 +202,7 @@ impl Runner {
                     }
                 }
             }
-            this.plugins.after_run(&ctx).await?;
+            this.services.plugins.after_run(&ctx).await?;
         };
         telemetry::instrument(Box::pin(events), span)
     }
@@ -262,6 +279,8 @@ pub struct RunnerBuilder {
     platform: Platform,
     auto_create_session: bool,
     plugins: Vec<Arc<dyn Plugin>>,
+    artifacts: Option<Arc<dyn ArtifactService>>,
+    memory: Option<Arc<dyn MemoryService>>,
 }
 
 impl fmt::Debug for RunnerBuilder {
@@ -302,6 +321,29 @@ impl RunnerBuilder {
         self
     }
 
+    /// Stores artifacts in `service`, making them available to agents, tools
+    /// and callbacks.
+    pub fn artifact_service(self, service: impl ArtifactService) -> Self {
+        self.shared_artifact_service(Arc::new(service))
+    }
+
+    /// Stores artifacts in a shared `service`.
+    pub fn shared_artifact_service(mut self, service: Arc<dyn ArtifactService>) -> Self {
+        self.artifacts = Some(service);
+        self
+    }
+
+    /// Searches memory in `service`.
+    pub fn memory_service(self, service: impl MemoryService) -> Self {
+        self.shared_memory_service(Arc::new(service))
+    }
+
+    /// Searches memory in a shared `service`.
+    pub fn shared_memory_service(mut self, service: Arc<dyn MemoryService>) -> Self {
+        self.memory = Some(service);
+        self
+    }
+
     /// Whether [`Runner::run`] creates missing sessions (default: yes).
     pub fn auto_create_session(mut self, enabled: bool) -> Self {
         self.auto_create_session = enabled;
@@ -325,7 +367,11 @@ impl RunnerBuilder {
             session_service,
             platform,
             auto_create_session: self.auto_create_session,
-            plugins: Plugins::new(self.plugins),
+            services: Services {
+                artifacts: self.artifacts,
+                memory: self.memory,
+                plugins: Plugins::new(self.plugins),
+            },
         })
     }
 }

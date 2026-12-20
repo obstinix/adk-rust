@@ -3,6 +3,8 @@
 //! Most tools are built with [`FunctionTool`] from a typed async closure.
 //! [`AgentTool`] lets a model call another agent like a function, and
 //! [`ExitLoopTool`] lets it end a [`LoopAgent`](crate::agent::LoopAgent).
+//! [`LoadArtifactsTool`], [`LoadMemoryTool`] and [`PreloadMemoryTool`] give
+//! models access to artifacts and memory.
 //! Implement [`Tool`] directly for full control over the declaration.
 //!
 //! When a tool returns `Err`, the error text is sent back to the model as the
@@ -11,19 +13,23 @@
 //! not a JSON object is wrapped as `{"result": value}`.
 
 mod agent_tool;
+mod artifacts;
 mod exit_loop;
 mod function;
+mod memory;
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
 pub use crate::agent::{CallbackContext, ToolContext};
 pub use agent_tool::AgentTool;
+pub use artifacts::LoadArtifactsTool;
 pub use exit_loop::ExitLoopTool;
 pub use function::FunctionTool;
+pub use memory::{LoadMemoryTool, PreloadMemoryTool};
 
 use crate::Result;
-use crate::model::FunctionDeclaration;
+use crate::model::{FunctionDeclaration, LlmRequest};
 use crate::types::JsonObject;
 
 /// A function the model can call.
@@ -39,6 +45,25 @@ pub trait Tool: Send + Sync + 'static {
 
     /// Runs the tool with the model's arguments.
     fn run(&self, ctx: ToolContext, args: JsonObject) -> BoxFuture<'_, Result<Value>>;
+
+    /// Whether the declaration is sent to the model (default: yes). Tools
+    /// that only adjust requests in [`process_request`](Self::process_request)
+    /// return `false`, so the model cannot call them.
+    fn is_declared(&self) -> bool {
+        true
+    }
+
+    /// Adjusts each model request of an agent that has this tool, after the
+    /// instruction, history and declarations are in place (for example, to
+    /// add instructions or context). The default does nothing.
+    fn process_request<'a>(
+        &'a self,
+        ctx: ToolContext,
+        request: &'a mut LlmRequest,
+    ) -> BoxFuture<'a, Result<()>> {
+        let _ = (ctx, request);
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Checks that `name` is usable as a function name: 1–64 characters from

@@ -10,10 +10,13 @@ use futures::future::{BoxFuture, Shared};
 use serde_json::Value;
 
 use super::Agent;
+use crate::artifact::{ArtifactKey, ArtifactService};
+use crate::memory::{MemoryEntry, MemoryService};
 use crate::platform::Platform;
 use crate::plugin::Plugins;
 use crate::session::{Event, EventActions, Session, SessionService};
 use crate::types::Content;
+use crate::types::Part;
 use crate::{Error, Result};
 
 /// How model responses are delivered during a run.
@@ -109,11 +112,19 @@ struct InvocationInner {
     run_config: RunConfig,
     platform: Platform,
     root: Arc<dyn Agent>,
-    plugins: Plugins,
+    services: Services,
     ended: AtomicBool,
     llm_calls: AtomicU32,
     done: Shared<BoxFuture<'static, ()>>,
     done_flag: Arc<AtomicBool>,
+}
+
+/// The runner's optional services and plugins, shared by every invocation.
+#[derive(Clone, Default)]
+pub(crate) struct Services {
+    pub(crate) artifacts: Option<Arc<dyn ArtifactService>>,
+    pub(crate) memory: Option<Arc<dyn MemoryService>>,
+    pub(crate) plugins: Plugins,
 }
 
 /// Fires the invocation's done signal when dropped.
@@ -162,7 +173,7 @@ impl InvocationContext {
         user_content: Option<Content>,
         run_config: RunConfig,
         platform: Platform,
-        plugins: Plugins,
+        services: Services,
     ) -> (Self, DoneGuard) {
         let (tx, rx) = oneshot::channel::<()>();
         let done = async move {
@@ -179,7 +190,7 @@ impl InvocationContext {
                 run_config,
                 platform,
                 root,
-                plugins,
+                services,
                 ended: AtomicBool::new(false),
                 llm_calls: AtomicU32::new(0),
                 done,
@@ -316,7 +327,31 @@ impl InvocationContext {
     }
 
     pub(crate) fn plugins(&self) -> &Plugins {
-        &self.inner.plugins
+        &self.inner.services.plugins
+    }
+
+    pub(crate) fn services(&self) -> &Services {
+        &self.inner.services
+    }
+
+    /// The runner's artifact service, if one was configured.
+    pub fn artifact_service(&self) -> Option<&Arc<dyn ArtifactService>> {
+        self.inner.services.artifacts.as_ref()
+    }
+
+    /// The runner's memory service, if one was configured.
+    pub fn memory_service(&self) -> Option<&Arc<dyn MemoryService>> {
+        self.inner.services.memory.as_ref()
+    }
+
+    fn artifacts(&self) -> Result<&Arc<dyn ArtifactService>> {
+        self.artifact_service().ok_or_else(|| {
+            Error::Configuration("no artifact service is configured on the runner".into())
+        })
+    }
+
+    fn artifact_key(&self, filename: String) -> ArtifactKey {
+        self.with_session(|s| ArtifactKey::new(&s.app_name, &s.user_id, &s.id, filename))
     }
 
     /// Ends the invocation: agents stop at their next check.
@@ -406,6 +441,62 @@ impl CallbackContext {
     /// `skip_summarization` or `escalate`.
     pub fn actions<R>(&self, f: impl FnOnce(&mut EventActions) -> R) -> R {
         f(&mut self.lock())
+    }
+
+    /// Saves `artifact` under `filename` in the current session (or for the
+    /// user, if the name starts with `user:`), records the new version in the
+    /// actions, and returns it.
+    ///
+    /// Fails with [`Error::Configuration`] if the runner has no artifact
+    /// service.
+    pub async fn save_artifact(&self, filename: impl Into<String>, artifact: Part) -> Result<i64> {
+        let filename = filename.into();
+        let service = self.invocation.artifacts()?.clone();
+        let version = service
+            .save_artifact(self.invocation.artifact_key(filename.clone()), artifact)
+            .await?;
+        self.lock().artifact_delta.insert(filename, version);
+        Ok(version)
+    }
+
+    /// Loads an artifact visible to the current session: the given version,
+    /// or the latest.
+    pub async fn load_artifact(
+        &self,
+        filename: &str,
+        version: Option<i64>,
+    ) -> Result<Option<Part>> {
+        let service = self.invocation.artifacts()?.clone();
+        service
+            .load_artifact(self.invocation.artifact_key(filename.to_owned()), version)
+            .await
+    }
+
+    /// Names of the artifacts visible to the current session.
+    pub async fn list_artifacts(&self) -> Result<Vec<String>> {
+        let service = self.invocation.artifacts()?.clone();
+        let (app, user, session) = self
+            .invocation
+            .with_session(|s| (s.app_name.clone(), s.user_id.clone(), s.id.clone()));
+        service.list_artifact_keys(app, user, Some(session)).await
+    }
+
+    /// Searches the user's memory.
+    ///
+    /// Fails with [`Error::Configuration`] if the runner has no memory
+    /// service.
+    pub async fn search_memory(&self, query: impl Into<String>) -> Result<Vec<MemoryEntry>> {
+        let service = self
+            .invocation
+            .memory_service()
+            .ok_or_else(|| {
+                Error::Configuration("no memory service is configured on the runner".into())
+            })?
+            .clone();
+        let (app, user) = self
+            .invocation
+            .with_session(|s| (s.app_name.clone(), s.user_id.clone()));
+        service.search_memory(app, user, query.into()).await
     }
 
     /// Takes the recorded actions, leaving none.

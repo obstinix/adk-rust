@@ -36,8 +36,8 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
                 )))?;
             }
 
-            let (request, tools) = build_request(&agent, &ctx).await?;
             let cb_ctx = CallbackContext::new(ctx.clone(), None);
+            let (request, tools) = build_request(&agent, &ctx, &cb_ctx).await?;
             let model_span = crate::telemetry::model_span(request.model.as_deref().unwrap_or(agent.model.name()));
             let mut responses: LlmResponseStream = match before_model(&agent, &cb_ctx, request).await? {
                 BeforeModel::Continue(request) => {
@@ -115,6 +115,7 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
 async fn build_request(
     agent: &LlmInner,
     ctx: &InvocationContext,
+    cb_ctx: &CallbackContext,
 ) -> Result<(LlmRequest, Vec<Arc<dyn Tool>>)> {
     let instruction = match &agent.instruction {
         None => None,
@@ -145,9 +146,16 @@ async fn build_request(
     if !instruction.is_empty() {
         request = request.with_system_instruction(instruction);
     }
-    request.tools = tools.iter().map(|t| t.declaration()).collect();
+    request.tools = tools
+        .iter()
+        .filter(|t| t.is_declared())
+        .map(|t| t.declaration())
+        .collect();
     request.config = agent.config.clone();
     request.stream = ctx.run_config().streaming_mode == StreamingMode::Sse;
+    for tool in &tools {
+        tool.process_request(cb_ctx.clone(), &mut request).await?;
+    }
     Ok((request, tools))
 }
 

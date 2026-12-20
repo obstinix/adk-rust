@@ -21,8 +21,8 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 
-pub(crate) use context::SessionHandle;
 pub use context::{CallbackContext, InvocationContext, RunConfig, StreamingMode, ToolContext};
+pub(crate) use context::{Services, SessionHandle};
 pub use custom::FnAgent;
 pub use llm::{BeforeModel, BeforeTool, IncludeContents, LlmAgent, LlmAgentBuilder, ToolCall};
 pub use workflow::{
