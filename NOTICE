@@ -1,0 +1,10 @@
+adkit
+Copyright 2026 obstinix and adkit contributors
+
+This product is an independent Rust implementation of the architecture of
+Google's Agent Development Kit (ADK), https://github.com/google/adk-python and
+related repositories, which are licensed under the Apache License, Version 2.0.
+Behavior is modeled on those projects; any code or text adapted from them
+retains its original copyright and license.
+
+adkit is not affiliated with or endorsed by Google LLC.
