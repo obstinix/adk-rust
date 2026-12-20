@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M6 (milestone 6 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M7 (milestone 7 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -26,8 +26,9 @@ change before 1.0.
 | M3 | LLM agent, function tools, runner | done |
 | M4 | Sequential and custom agents → v0.1.0 | done |
 | M5 | Parallel and loop agents, delegation between agents | done |
-| M6 | Plugins, tracing spans, cancellation signal, streaming parity | **done** |
-| M7 | Memory and artifacts | next |
+| M6 | Plugins, tracing spans, cancellation signal, streaming parity | done |
+| M7 | Memory and artifacts | **done** |
+| M8 | MCP tools and more model providers | next |
 
 ## What works today
 
@@ -45,6 +46,10 @@ change before 1.0.
 - **Tools:** `FunctionTool` from a typed async closure; the argument schema
   is derived with `schemars`. Several calls in one model turn run
   concurrently. Tool errors are reported back to the model.
+- **Artifacts and memory:** versioned session and user artifacts saved from
+  tools and callbacks (recorded in events), `LoadArtifactsTool` to show them
+  to the model, and searchable memory of past sessions through
+  `LoadMemoryTool` and `PreloadMemoryTool`. In-memory services included.
 - **Plugins:** runner-wide hooks (user message, run, every event, agent,
   model call, tool call, errors) that run before agent callbacks, with
   ADK's first-answer-wins semantics.
@@ -105,7 +110,7 @@ and [`custom_agent`](examples/custom_agent.rs), which runs offline:
 cargo run --example custom_agent
 ```
 
-Not yet: memory, artifacts, MCP, tool confirmation (human approval),
+Not yet: MCP, persistent storage, tool confirmation (human approval),
 other model providers, and ADK 2.0 graph workflows.
 
 ## Cargo features

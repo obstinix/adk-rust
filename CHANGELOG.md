@@ -8,6 +8,18 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `artifact`: the `ArtifactService` trait, `ArtifactKey` and
+  `InMemoryArtifactService`: versioned artifacts (from 0), session-scoped or
+  user-scoped (`user:` names), with path validation.
+- `memory`: the `MemoryService` trait, `MemoryEntry` and
+  `InMemoryMemoryService` (keyword search, top 10, per user).
+- `RunnerBuilder::artifact_service` and `memory_service`;
+  `CallbackContext::save_artifact` (recorded in `artifact_delta`),
+  `load_artifact`, `list_artifacts` and `search_memory`.
+- Tools: `LoadArtifactsTool`, `LoadMemoryTool`, `PreloadMemoryTool`.
+- `Tool::process_request` (adjust each model request) and
+  `Tool::is_declared` (keep a tool hidden from the model).
+
 - `plugin::Plugin`: runner-wide hooks registered with
   `RunnerBuilder::plugin`: `on_user_message`, `before_run`, `on_event`,
   `after_run`, `before_agent`, `after_agent`, `before_model`,
