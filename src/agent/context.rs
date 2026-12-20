@@ -4,10 +4,14 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use futures::FutureExt;
+use futures::channel::oneshot;
+use futures::future::{BoxFuture, Shared};
 use serde_json::Value;
 
 use super::Agent;
 use crate::platform::Platform;
+use crate::plugin::Plugins;
 use crate::session::{Event, EventActions, Session, SessionService};
 use crate::types::Content;
 use crate::{Error, Result};
@@ -105,8 +109,23 @@ struct InvocationInner {
     run_config: RunConfig,
     platform: Platform,
     root: Arc<dyn Agent>,
+    plugins: Plugins,
     ended: AtomicBool,
     llm_calls: AtomicU32,
+    done: Shared<BoxFuture<'static, ()>>,
+    done_flag: Arc<AtomicBool>,
+}
+
+/// Fires the invocation's done signal when dropped.
+pub(crate) struct DoneGuard {
+    _tx: oneshot::Sender<()>,
+    flag: Arc<AtomicBool>,
+}
+
+impl Drop for DoneGuard {
+    fn drop(&mut self) {
+        self.flag.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Everything an agent needs while it runs: the session, the current agent,
@@ -132,6 +151,9 @@ impl fmt::Debug for InvocationContext {
 }
 
 impl InvocationContext {
+    /// A new invocation context and the guard whose drop marks the
+    /// invocation as done.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         invocation_id: String,
         session: SessionHandle,
@@ -140,8 +162,16 @@ impl InvocationContext {
         user_content: Option<Content>,
         run_config: RunConfig,
         platform: Platform,
-    ) -> Self {
-        InvocationContext {
+        plugins: Plugins,
+    ) -> (Self, DoneGuard) {
+        let (tx, rx) = oneshot::channel::<()>();
+        let done = async move {
+            let _ = rx.await;
+        }
+        .boxed()
+        .shared();
+        let done_flag = Arc::new(AtomicBool::new(false));
+        let ctx = InvocationContext {
             inner: Arc::new(InvocationInner {
                 invocation_id,
                 session,
@@ -149,12 +179,22 @@ impl InvocationContext {
                 run_config,
                 platform,
                 root,
+                plugins,
                 ended: AtomicBool::new(false),
                 llm_calls: AtomicU32::new(0),
+                done,
+                done_flag: done_flag.clone(),
             }),
             agent,
             branch: None,
-        }
+        };
+        (
+            ctx,
+            DoneGuard {
+                _tx: tx,
+                flag: done_flag,
+            },
+        )
     }
 
     /// A context for running `agent` within the same invocation.
@@ -259,6 +299,24 @@ impl InvocationContext {
         );
         event.branch.clone_from(&self.branch);
         event
+    }
+
+    /// Resolves when the invocation stops: it finished, failed, or its event
+    /// stream was dropped. Long-running tools and background tasks they
+    /// spawn can await this to stop early (like Go's `ctx.Done()`).
+    /// Work running directly inside the event stream is cancelled by the drop
+    /// itself and does not need it.
+    pub fn done(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        self.inner.done.clone()
+    }
+
+    /// Whether the invocation has stopped (see [`done`](Self::done)).
+    pub fn is_done(&self) -> bool {
+        self.inner.done_flag.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn plugins(&self) -> &Plugins {
+        &self.inner.plugins
     }
 
     /// Ends the invocation: agents stop at their next check.

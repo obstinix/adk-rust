@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M5).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M6).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -27,9 +27,11 @@
 //!   steps, and LLM-driven transfer between agents.
 //! - [`runner`]: the [`Runner`](runner::Runner), which runs an agent for a
 //!   user turn and stores its events.
+//! - [`plugin`]: runner-wide [`Plugin`](plugin::Plugin) hooks.
+//! - [`telemetry`]: the `tracing` spans `adkit` emits.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Plugins, memory, artifacts and MCP arrive in later milestones.
+//! Memory, artifacts and MCP arrive in later milestones.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -56,8 +58,10 @@ pub mod agent;
 pub mod error;
 pub mod model;
 pub mod platform;
+pub mod plugin;
 pub mod runner;
 pub mod session;
+pub mod telemetry;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tool;

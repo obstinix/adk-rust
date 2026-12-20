@@ -6,15 +6,18 @@ use std::sync::Arc;
 use async_stream::try_stream;
 use futures::StreamExt;
 
+use crate::agent::run_traced;
 use crate::agent::tree::agent_to_run;
 use crate::agent::{
     Agent, EventStream, InvocationContext, RunConfig, SessionHandle, validate_agent_tree,
 };
 use crate::platform::Platform;
+use crate::plugin::{Plugin, Plugins};
 use crate::session::{
     CreateSessionRequest, Event, GetSessionRequest, InMemorySessionService, SessionKey,
     SessionService, StateDelta,
 };
+use crate::telemetry;
 use crate::types::{Content, Role};
 use crate::{Error, Result};
 
@@ -57,6 +60,7 @@ pub struct Runner {
     session_service: Arc<dyn SessionService>,
     platform: Platform,
     auto_create_session: bool,
+    plugins: Plugins,
 }
 
 impl fmt::Debug for Runner {
@@ -83,6 +87,7 @@ impl Runner {
             session_service: None,
             platform: Platform::system(),
             auto_create_session: true,
+            plugins: Vec::new(),
         }
     }
 
@@ -131,40 +136,58 @@ impl Runner {
         let this = self.clone();
         let user_id = user_id.into();
         let session_id = session_id.into();
-        Box::pin(try_stream! {
+        let invocation_id = format!("e-{}", this.platform.new_id());
+        let span =
+            telemetry::invocation_span(&this.app_name, &user_id, &session_id, &invocation_id);
+        let events = try_stream! {
             let session = this.load_session(&user_id, &session_id).await?;
             let handle = SessionHandle::new(session);
-            let invocation_id = format!("e-{}", this.platform.new_id());
+            let agent_to_run = handle.read(|s| agent_to_run(&this.agent, &s.events));
+            let new_context = |message: &Content| {
+                InvocationContext::new(
+                    invocation_id.clone(),
+                    handle.clone(),
+                    this.agent.clone(),
+                    agent_to_run.clone(),
+                    Some(message.clone()),
+                    config.clone(),
+                    this.platform.clone(),
+                    this.plugins.clone(),
+                )
+            };
 
             let mut message = message;
             message.role = Some(Role::User);
-            let mut user_event = Event::new(&this.platform, &invocation_id, "user").with_content(message.clone());
-            user_event.actions.state_delta = state_delta;
-            handle.append(this.session_service.as_ref(), user_event).await?;
-            let agent_to_run = handle.read(|s| agent_to_run(&this.agent, &s.events));
-
-            let ctx = InvocationContext::new(
-                invocation_id,
-                handle.clone(),
-                this.agent.clone(),
-                agent_to_run.clone(),
-                Some(message),
-                config,
-                this.platform.clone(),
-            );
-            let mut events = agent_to_run.run(ctx);
-            while let Some(event) = events.next().await {
-                let mut event = event?;
-                if event.author.is_empty() {
-                    event.author = agent_to_run.name().to_owned();
-                }
-                if event.partial {
-                    yield event;
-                } else {
-                    yield handle.append(this.session_service.as_ref(), event).await?;
+            let (mut ctx, mut _done) = new_context(&message);
+            if !this.plugins.is_empty() {
+                let replaced = this.plugins.on_user_message(&ctx, message.clone()).await?;
+                if replaced != message {
+                    message = replaced;
+                    message.role = Some(Role::User);
+                    (ctx, _done) = new_context(&message);
                 }
             }
-        })
+            let mut user_event = Event::new(&this.platform, &invocation_id, "user").with_content(message);
+            user_event.actions.state_delta = state_delta;
+            handle.append(this.session_service.as_ref(), user_event).await?;
+
+            if let Some(content) = this.plugins.before_run(&ctx).await? {
+                let event = Event::new(&this.platform, &invocation_id, "model").with_content(content);
+                yield handle.append(this.session_service.as_ref(), event).await?;
+            } else {
+                let mut events = run_traced(&agent_to_run, ctx.clone());
+                while let Some(event) = events.next().await {
+                    let event = this.plugins.on_event(&ctx, event?).await?;
+                    if event.partial {
+                        yield event;
+                    } else {
+                        yield handle.append(this.session_service.as_ref(), event).await?;
+                    }
+                }
+            }
+            this.plugins.after_run(&ctx).await?;
+        };
+        telemetry::instrument(Box::pin(events), span)
     }
 
     /// Runs one turn with a text message and returns the text of the last
@@ -238,6 +261,7 @@ pub struct RunnerBuilder {
     session_service: Option<Arc<dyn SessionService>>,
     platform: Platform,
     auto_create_session: bool,
+    plugins: Vec<Arc<dyn Plugin>>,
 }
 
 impl fmt::Debug for RunnerBuilder {
@@ -266,6 +290,18 @@ impl RunnerBuilder {
         self
     }
 
+    /// Adds a plugin. Plugins apply to every agent the runner runs, in the
+    /// order added; see [`plugin`](crate::plugin).
+    pub fn plugin(self, plugin: impl Plugin) -> Self {
+        self.shared_plugin(Arc::new(plugin))
+    }
+
+    /// Adds a plugin that is already shared.
+    pub fn shared_plugin(mut self, plugin: Arc<dyn Plugin>) -> Self {
+        self.plugins.push(plugin);
+        self
+    }
+
     /// Whether [`Runner::run`] creates missing sessions (default: yes).
     pub fn auto_create_session(mut self, enabled: bool) -> Self {
         self.auto_create_session = enabled;
@@ -289,6 +325,7 @@ impl RunnerBuilder {
             session_service,
             platform,
             auto_create_session: self.auto_create_session,
+            plugins: Plugins::new(self.plugins),
         })
     }
 }

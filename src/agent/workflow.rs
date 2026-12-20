@@ -42,17 +42,9 @@ impl Parts {
     }
 }
 
-/// Runs `sub` and attributes its author-less events to it.
+/// Runs `sub` traced, attributing its author-less events to it.
 fn run_sub(sub: &Arc<dyn Agent>, ctx: InvocationContext) -> EventStream {
-    let name = sub.name().to_owned();
-    Box::pin(sub.run(ctx).map(move |event| {
-        event.map(|mut e| {
-            if e.author.is_empty() {
-                e.author.clone_from(&name);
-            }
-            e
-        })
-    }))
+    super::run_traced(sub, ctx)
 }
 
 /// Builder methods shared by the workflow agent builders.

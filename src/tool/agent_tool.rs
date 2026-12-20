@@ -23,7 +23,8 @@ use crate::types::{Content, JsonObject, PartData};
 /// over the conversation. It runs in a separate, temporary session that
 /// starts with a copy of the caller's state (`temp:` values included) and an
 /// empty history, so it sees only the request. State changes it makes are
-/// copied back into the caller's session. The result is the text of the
+/// copied back into the caller's session, and the caller's runner plugins
+/// apply to the nested run too. The result is the text of the
 /// wrapped agent's last message (or its last error message), returned as
 /// `{"result": "..."}`.
 ///
@@ -133,10 +134,13 @@ impl Tool for AgentTool {
             let session =
                 crate::session::SessionService::create_session(service.as_ref(), create).await?;
 
-            let runner = Runner::builder_shared(self.agent.name(), self.agent.clone())
+            let mut builder = Runner::builder_shared(self.agent.name(), self.agent.clone())
                 .shared_session_service(service)
-                .platform(platform)
-                .build()?;
+                .platform(platform);
+            for plugin in invocation.plugins().to_vec() {
+                builder = builder.shared_plugin(plugin);
+            }
+            let runner = builder.build()?;
             let config = RunConfig::default().max_llm_calls(invocation.run_config().max_llm_calls);
             let mut events =
                 runner.run_internal(user_id, session.id, Content::user(request), config, temp);

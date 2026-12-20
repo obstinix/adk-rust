@@ -7,6 +7,7 @@ use futures::StreamExt;
 use futures::future::join_all;
 use futures::stream;
 use serde_json::{Value, json};
+use tracing::Instrument;
 
 use super::contents::{GENERATED_CALL_ID_PREFIX, build_contents};
 use super::transfer::{self, TRANSFER_TOOL, TransferToAgentTool};
@@ -37,15 +38,32 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
 
             let (request, tools) = build_request(&agent, &ctx).await?;
             let cb_ctx = CallbackContext::new(ctx.clone(), None);
+            let model_span = crate::telemetry::model_span(request.model.as_deref().unwrap_or(agent.model.name()));
             let mut responses: LlmResponseStream = match before_model(&agent, &cb_ctx, request).await? {
-                BeforeModel::Continue(request) => agent.model.generate(request),
+                BeforeModel::Continue(request) => {
+                    crate::telemetry::instrument(agent.model.generate(request), model_span.clone())
+                }
                 BeforeModel::Respond(response) => Box::pin(stream::once(async move { Ok(response) })),
             };
 
             let mut last: Option<Event> = None;
             while let Some(response) = responses.next().await {
-                let mut response = response?;
+                let mut response = match response {
+                    Ok(r) => r,
+                    Err(e) => match ctx.plugins().on_model_error(&cb_ctx, &e).await? {
+                        Some(r) => r,
+                        None => Err(e)?,
+                    },
+                };
                 if !response.partial {
+                    if let Some(usage) = &response.usage_metadata {
+                        if let Some(n) = usage.prompt_token_count {
+                            model_span.record("gen_ai.usage.input_tokens", n);
+                        }
+                        if let Some(n) = usage.candidates_token_count {
+                            model_span.record("gen_ai.usage.output_tokens", n);
+                        }
+                    }
                     response = after_model(&agent, &cb_ctx, response).await?;
                 }
                 if response.content.is_none() && response.error_code.is_none() {
@@ -75,13 +93,9 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
                     let target = ctx.find_agent(&target_name).ok_or_else(|| {
                         Error::InvalidArgument(format!("transfer target {target_name:?} is not in the agent tree"))
                     })?;
-                    let mut events = target.run(ctx.with_agent(target.clone()));
+                    let mut events = crate::agent::run_traced(&target, ctx.with_agent(target.clone()));
                     while let Some(event) = events.next().await {
-                        let mut event = event?;
-                        if event.author.is_empty() {
-                            event.author = target.name().to_owned();
-                        }
-                        yield event;
+                        yield event?;
                     }
                     return;
                 }
@@ -140,8 +154,17 @@ async fn build_request(
 async fn before_model(
     agent: &LlmInner,
     cb_ctx: &CallbackContext,
-    mut request: LlmRequest,
+    request: LlmRequest,
 ) -> Result<BeforeModel> {
+    let mut request = match cb_ctx
+        .invocation()
+        .plugins()
+        .before_model(cb_ctx, request)
+        .await?
+    {
+        Ok(request) => request,
+        Err(response) => return Ok(BeforeModel::Respond(response)),
+    };
     for cb in &agent.before_model {
         match cb(cb_ctx.clone(), request).await? {
             BeforeModel::Continue(r) => request = r,
@@ -156,6 +179,14 @@ async fn after_model(
     cb_ctx: &CallbackContext,
     mut response: LlmResponse,
 ) -> Result<LlmResponse> {
+    if let Some(replaced) = cb_ctx
+        .invocation()
+        .plugins()
+        .after_model(cb_ctx, &response)
+        .await?
+    {
+        return Ok(replaced);
+    }
     for cb in &agent.after_model {
         response = cb(cb_ctx.clone(), response).await?;
     }
@@ -260,25 +291,47 @@ async fn execute_tool(
         return Ok(respond(&info, json!({ "error": message }), &tool_ctx));
     };
 
+    let plugins = ctx.plugins();
     let mut early = None;
-    for cb in &agent.before_tool {
-        match cb(tool_ctx.clone(), info.clone()).await? {
-            BeforeTool::Continue(i) => info = i,
-            BeforeTool::Respond(v) => {
-                early = Some(v);
-                break;
+    match plugins.before_tool(&tool_ctx, info.clone()).await? {
+        Ok(i) => info = i,
+        Err(v) => early = Some(v),
+    }
+    if early.is_none() {
+        for cb in &agent.before_tool {
+            match cb(tool_ctx.clone(), info.clone()).await? {
+                BeforeTool::Continue(i) => info = i,
+                BeforeTool::Respond(v) => {
+                    early = Some(v);
+                    break;
+                }
             }
         }
     }
     let mut result = match early {
         Some(v) => v,
-        None => match tool.run(tool_ctx.clone(), info.args.clone()).await {
-            Ok(v) => v,
-            Err(e) => json!({ "error": e.to_string() }),
-        },
+        None => {
+            let span = crate::telemetry::tool_span(&info.name, info.id.as_deref());
+            match tool
+                .run(tool_ctx.clone(), info.args.clone())
+                .instrument(span)
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => match plugins.on_tool_error(&tool_ctx, &info, &e).await? {
+                    Some(v) => v,
+                    None => json!({ "error": e.to_string() }),
+                },
+            }
+        }
     };
-    for cb in &agent.after_tool {
-        result = cb(tool_ctx.clone(), info.clone(), result).await?;
+    match plugins.after_tool(&tool_ctx, &info, &result).await? {
+        Some(replaced) => result = replaced,
+        None => {
+            for cb in &agent.after_tool {
+                result = cb(tool_ctx.clone(), info.clone(), result).await?;
+            }
+        }
     }
     Ok(respond(&info, result, &tool_ctx))
 }

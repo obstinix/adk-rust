@@ -300,3 +300,52 @@ async fn api_key_travels_only_in_header() {
         assert!(out.iter().all(Result::is_ok), "{out:?}");
     }
 }
+
+#[tokio::test]
+async fn streamed_final_response_matches_non_streaming() {
+    let server = MockServer::start().await;
+    let full = json!({
+        "candidates": [{
+            "content": {"role": "model", "parts": [
+                {"text": "Let me check. "},
+                {"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}}
+            ]},
+            "finishReason": "STOP"
+        }],
+        "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "totalTokenCount": 13},
+        "modelVersion": "v1"
+    });
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/gemini-2.5-flash:generateContent"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(full))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/gemini-2.5-flash:streamGenerateContent"))
+        .respond_with(sse(&[
+            json!({"candidates": [{"content": {"role": "model", "parts": [{"text": "Let me "}]}}]}),
+            json!({"candidates": [{"content": {"role": "model", "parts": [{"text": "check. "}]}}]}),
+            json!({"candidates": [{"content": {"role": "model", "parts": [
+                {"functionCall": {"name": "get_weather", "args": {"city": "Paris"}}}
+            ]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 4, "totalTokenCount": 13},
+             "modelVersion": "v1"}),
+        ]))
+        .mount(&server)
+        .await;
+
+    let model = client(&server);
+    let req = LlmRequest::new([Content::user("weather?")]);
+    let whole = collect(&model, req.clone()).await.pop().unwrap().unwrap();
+    let streamed = collect(&model, req.with_stream(true))
+        .await
+        .pop()
+        .unwrap()
+        .unwrap();
+    assert!(!streamed.partial);
+    assert_eq!(streamed.content, whole.content);
+    assert_eq!(streamed.finish_reason, whole.finish_reason);
+    assert_eq!(streamed.usage_metadata, whole.usage_metadata);
+    assert_eq!(streamed.model_version, whole.model_version);
+    assert_eq!(streamed.turn_complete, whole.turn_complete);
+}

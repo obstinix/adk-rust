@@ -103,12 +103,14 @@ where
 /// Wraps an agent body with before/after-agent callbacks, as ADK's base agent
 /// does:
 ///
-/// - Before callbacks run in order. The first that returns content produces
-///   the agent's only event and ends the invocation; the body does not run.
+/// - Plugins' before-agent hooks run first, then the agent's before
+///   callbacks, in order. The first that returns content produces the
+///   agent's only event and ends the invocation; the body does not run.
 ///   State changes made by callbacks that return nothing are emitted as an
 ///   event without content.
-/// - After callbacks run when the body finishes, unless the invocation was
-///   ended. Content they return is emitted as a final event.
+/// - After the body, unless the invocation was ended: plugins' after-agent
+///   hooks, then the agent's after callbacks; the first content returned is
+///   emitted as a final event.
 pub(crate) fn with_agent_callbacks<B>(
     ctx: InvocationContext,
     before: Vec<AgentCallback>,
@@ -119,22 +121,28 @@ where
     B: FnOnce(InvocationContext) -> EventStream + Send + 'static,
 {
     Box::pin(try_stream! {
-        for cb in &before {
-            let cb_ctx = CallbackContext::new(ctx.clone(), None);
-            let reply = cb(cb_ctx.clone()).await?;
-            let actions = cb_ctx.take_actions();
-            if let Some(content) = reply {
-                let mut event = ctx.new_event().with_content(content);
-                event.actions = actions;
-                ctx.end_invocation();
-                yield event;
-                return;
+        let cb_ctx = CallbackContext::new(ctx.clone(), None);
+        let mut reply = ctx.plugins().before_agent(&cb_ctx).await?;
+        if reply.is_none() {
+            for cb in &before {
+                reply = cb(cb_ctx.clone()).await?;
+                if reply.is_some() {
+                    break;
+                }
             }
-            if !actions.is_empty() {
-                let mut event = ctx.new_event();
-                event.actions = actions;
-                yield event;
-            }
+        }
+        let actions = cb_ctx.take_actions();
+        if let Some(content) = reply {
+            let mut event = ctx.new_event().with_content(content);
+            event.actions = actions;
+            ctx.end_invocation();
+            yield event;
+            return;
+        }
+        if !actions.is_empty() {
+            let mut event = ctx.new_event();
+            event.actions = actions;
+            yield event;
         }
 
         let mut events = body(ctx.clone());
@@ -149,18 +157,40 @@ where
         if ctx.is_ended() {
             return;
         }
-        for cb in &after {
-            let cb_ctx = CallbackContext::new(ctx.clone(), None);
-            let reply = cb(cb_ctx.clone()).await?;
-            let actions = cb_ctx.take_actions();
-            if reply.is_some() || !actions.is_empty() {
-                let mut event = ctx.new_event();
-                event.content = reply;
-                event.actions = actions;
-                yield event;
+        let cb_ctx = CallbackContext::new(ctx.clone(), None);
+        let mut reply = ctx.plugins().after_agent(&cb_ctx).await?;
+        if reply.is_none() {
+            for cb in &after {
+                reply = cb(cb_ctx.clone()).await?;
+                if reply.is_some() {
+                    break;
+                }
             }
         }
+        let actions = cb_ctx.take_actions();
+        if reply.is_some() || !actions.is_empty() {
+            let mut event = ctx.new_event();
+            event.content = reply;
+            event.actions = actions;
+            yield event;
+        }
     })
+}
+
+/// Runs `agent` inside an `invoke_agent` span, attributing its author-less
+/// events to it.
+pub(crate) fn run_traced(agent: &Arc<dyn Agent>, ctx: InvocationContext) -> EventStream {
+    let name = agent.name().to_owned();
+    let span = crate::telemetry::agent_span(&name);
+    let events = agent.run(ctx).map(move |event| {
+        event.map(|mut e| {
+            if e.author.is_empty() {
+                e.author.clone_from(&name);
+            }
+            e
+        })
+    });
+    crate::telemetry::instrument(Box::pin(events), span)
 }
 
 /// Checks that `name` is a valid agent name: an identifier
