@@ -136,7 +136,10 @@ impl Runner {
             );
             let mut events = this.agent.run(ctx);
             while let Some(event) = events.next().await {
-                let event = event?;
+                let mut event = event?;
+                if event.author.is_empty() {
+                    event.author = this.agent.name().to_owned();
+                }
                 if event.partial {
                     yield event;
                 } else {

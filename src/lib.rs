@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (milestone M3).** This version provides the
+//! **Status: pre-release (v0.1, milestone M4).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -18,13 +18,16 @@
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
 //! - [`tool`]: the [`Tool`](tool::Tool) trait and typed
 //!   [`FunctionTool`](tool::FunctionTool)s.
-//! - [`agent`]: the [`Agent`](agent::Agent) trait and
-//!   [`LlmAgent`](agent::LlmAgent), with instructions, tools and callbacks.
+//! - [`agent`]: the [`Agent`](agent::Agent) trait,
+//!   [`LlmAgent`](agent::LlmAgent) (instructions, tools, callbacks),
+//!   [`SequentialAgent`](agent::SequentialAgent) for pipelines, and
+//!   [`FnAgent`](agent::FnAgent) for custom steps.
 //! - [`runner`]: the [`Runner`](runner::Runner), which runs an agent for a
 //!   user turn and stores its events.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Workflow agents and multi-agent delegation arrive in later milestones.
+//! Parallel and loop agents, delegation between agents, memory, artifacts and
+//! MCP arrive in later milestones.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -63,8 +66,8 @@ pub use error::{Error, Result};
 /// The most commonly used items.
 pub mod prelude {
     pub use crate::agent::{
-        Agent, BeforeModel, BeforeTool, CallbackContext, InvocationContext, LlmAgent, RunConfig,
-        StreamingMode, ToolCall, ToolContext,
+        Agent, BeforeModel, BeforeTool, CallbackContext, EventStream, FnAgent, InvocationContext,
+        LlmAgent, RunConfig, SequentialAgent, StreamingMode, ToolCall, ToolContext,
     };
     pub use crate::error::{Error, Result};
     #[cfg(feature = "gemini")]

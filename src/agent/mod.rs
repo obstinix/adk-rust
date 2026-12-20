@@ -1,4 +1,5 @@
-//! Agents: the [`Agent`] trait and [`LlmAgent`].
+//! Agents: the [`Agent`] trait, [`LlmAgent`], the workflow agent
+//! [`SequentialAgent`] and the closure-based [`FnAgent`].
 //!
 //! An agent produces a stream of [`Event`]s. The
 //! [`Runner`](crate::runner::Runner) drives that stream and stores each
@@ -7,7 +8,9 @@
 //! Run agents through a runner rather than calling [`Agent::run`] directly.
 
 mod context;
+mod custom;
 mod llm;
+mod workflow;
 
 use std::future::Future;
 use std::sync::Arc;
@@ -19,7 +22,9 @@ use futures::stream::BoxStream;
 
 pub(crate) use context::SessionHandle;
 pub use context::{CallbackContext, InvocationContext, RunConfig, StreamingMode, ToolContext};
+pub use custom::FnAgent;
 pub use llm::{BeforeModel, BeforeTool, IncludeContents, LlmAgent, LlmAgentBuilder, ToolCall};
+pub use workflow::{SequentialAgent, SequentialAgentBuilder};
 
 use crate::session::Event;
 use crate::types::Content;
