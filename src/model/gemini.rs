@@ -1,22 +1,26 @@
-//! A [`Model`] for the Gemini Developer API (REST, API key).
+//! A [`Model`] for Gemini, through the Gemini Developer API (API key) or
+//! Vertex AI (OAuth access tokens).
 //!
-//! Uses `models/{model}:generateContent` and, for streaming,
-//! `models/{model}:streamGenerateContent?alt=sse`. The API key is sent in the
-//! `x-goog-api-key` header, never in the URL.
+//! Uses `…/models/{model}:generateContent` and, for streaming,
+//! `…/models/{model}:streamGenerateContent?alt=sse`. The API key is sent in
+//! the `x-goog-api-key` header, never in the URL; Vertex AI requests send
+//! `Authorization: Bearer <token>` from an [`AccessTokenSource`].
 //!
-//! Not yet supported: Vertex AI endpoints and OAuth, retries, context
-//! caching, and streamed function-call arguments.
+//! Not yet supported: retries, context caching, and streamed function-call
+//! arguments.
 
-use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::stream::{self, BoxStream, StreamExt};
+use futures::future::BoxFuture;
+
+use futures::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::sse::{DEFAULT_MAX_EVENT_BYTES, SseDecoder};
+use super::http::{Secret, StreamHandler, body_excerpt, read_limited, sse_stream, transport};
+use super::sse::DEFAULT_MAX_EVENT_BYTES;
 use super::{
     FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, StreamAggregator,
     UsageMetadata,
@@ -30,17 +34,54 @@ const DEFAULT_API_VERSION: &str = "v1beta";
 /// Largest non-streaming response body accepted: 64 MiB.
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
-/// An API key that never appears in `Debug` output.
-#[derive(Clone)]
-struct ApiKey(String);
+/// Supplies OAuth access tokens for Vertex AI requests.
+///
+/// It is called before every request, so it should cache tokens until they
+/// expire. With the `vertex` feature, [`Gemini::vertex_from_env`] uses
+/// Google's Application Default Credentials.
+pub trait AccessTokenSource: Send + Sync + fmt::Debug + 'static {
+    /// A valid access token.
+    fn access_token(&self) -> BoxFuture<'_, Result<String>>;
+}
 
-impl fmt::Debug for ApiKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ApiKey(<redacted>)")
+/// A fixed access token, e.g. from `gcloud auth print-access-token`. It is
+/// not refreshed.
+#[derive(Clone)]
+pub struct StaticToken(Secret);
+
+impl StaticToken {
+    /// Wraps `token`.
+    pub fn new(token: impl Into<String>) -> Self {
+        StaticToken(Secret(token.into()))
     }
 }
 
-/// A Gemini model reached through the Gemini Developer API.
+impl fmt::Debug for StaticToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StaticToken(<redacted>)")
+    }
+}
+
+impl AccessTokenSource for StaticToken {
+    fn access_token(&self) -> BoxFuture<'_, Result<String>> {
+        Box::pin(async move { Ok(self.0.0.clone()) })
+    }
+}
+
+#[derive(Debug)]
+enum Auth {
+    ApiKey(Secret),
+    Token(Arc<dyn AccessTokenSource>),
+}
+
+/// Where a Vertex AI model lives.
+#[derive(Clone, Debug)]
+struct VertexLocation {
+    project: String,
+    location: String,
+}
+
+/// A Gemini model reached through the Gemini Developer API or Vertex AI.
 ///
 /// ```no_run
 /// use adkit::model::{Gemini, LlmRequest, Model};
@@ -66,9 +107,10 @@ pub struct Gemini {
 #[derive(Debug)]
 struct Inner {
     model: String,
-    api_key: ApiKey,
+    auth: Auth,
     base_url: String,
     api_version: String,
+    vertex: Option<VertexLocation>,
     http: reqwest::Client,
     max_event_bytes: usize,
 }
@@ -94,15 +136,57 @@ impl Gemini {
     pub fn builder(model: impl Into<String>) -> GeminiBuilder {
         GeminiBuilder::new(model)
     }
+
+    /// A Vertex AI client for `model` in `project` and `location` (e.g.
+    /// `"global"` or `"us-central1"`), signed in with Google's Application
+    /// Default Credentials (`gcloud auth application-default login`, a
+    /// service account key in `GOOGLE_APPLICATION_CREDENTIALS`, or the
+    /// metadata server on Google Cloud).
+    #[cfg(feature = "vertex")]
+    pub fn vertex_from_env(
+        model: impl Into<String>,
+        project: impl Into<String>,
+        location: impl Into<String>,
+    ) -> Result<Self> {
+        let credentials = google_cloud_auth::credentials::Builder::default()
+            .with_scopes(["https://www.googleapis.com/auth/cloud-platform"])
+            .build_access_token_credentials()
+            .map_err(|e| Error::Configuration(format!("Google credentials: {e}")))?;
+        GeminiBuilder::new(model)
+            .vertex(project, location)
+            .access_token_source(Adc(credentials))
+            .build()
+    }
+}
+
+/// Application Default Credentials as an [`AccessTokenSource`]; the
+/// credentials cache and refresh the token.
+#[cfg(feature = "vertex")]
+#[derive(Debug)]
+struct Adc(google_cloud_auth::credentials::AccessTokenCredentials);
+
+#[cfg(feature = "vertex")]
+impl AccessTokenSource for Adc {
+    fn access_token(&self) -> BoxFuture<'_, Result<String>> {
+        Box::pin(async move {
+            self.0
+                .access_token()
+                .await
+                .map(|t| t.token)
+                .map_err(|e| Error::Configuration(format!("Google access token: {e}")))
+        })
+    }
 }
 
 /// Builds a [`Gemini`] client.
 #[derive(Debug)]
 pub struct GeminiBuilder {
     model: String,
-    api_key: Option<ApiKey>,
-    base_url: String,
-    api_version: String,
+    api_key: Option<Secret>,
+    token_source: Option<Arc<dyn AccessTokenSource>>,
+    base_url: Option<String>,
+    api_version: Option<String>,
+    vertex: Option<VertexLocation>,
     timeout: Option<Duration>,
     http: Option<reqwest::Client>,
     max_event_bytes: usize,
@@ -113,30 +197,52 @@ impl GeminiBuilder {
         GeminiBuilder {
             model: model.into(),
             api_key: None,
-            base_url: DEFAULT_BASE_URL.into(),
-            api_version: DEFAULT_API_VERSION.into(),
+            token_source: None,
+            base_url: None,
+            api_version: None,
+            vertex: None,
             timeout: None,
             http: None,
             max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
         }
     }
 
-    /// Sets the API key.
+    /// Sets the API key (Gemini Developer API).
     pub fn api_key(mut self, key: impl Into<String>) -> Self {
-        self.api_key = Some(ApiKey(key.into()));
+        self.api_key = Some(Secret(key.into()));
         self
     }
 
-    /// Overrides `https://generativelanguage.googleapis.com` (e.g. for a proxy
-    /// or a test server).
+    /// Uses Vertex AI: the model in `project` and `location` (e.g.
+    /// `"global"` or `"us-central1"`). Requires an
+    /// [`access_token_source`](Self::access_token_source).
+    pub fn vertex(mut self, project: impl Into<String>, location: impl Into<String>) -> Self {
+        self.vertex = Some(VertexLocation {
+            project: project.into(),
+            location: location.into(),
+        });
+        self
+    }
+
+    /// Sends `Authorization: Bearer <token>` with tokens from `source`
+    /// instead of an API key.
+    pub fn access_token_source(mut self, source: impl AccessTokenSource) -> Self {
+        self.token_source = Some(Arc::new(source));
+        self
+    }
+
+    /// Overrides the API host (default
+    /// `https://generativelanguage.googleapis.com`, or the Vertex AI host
+    /// for the location), e.g. for a proxy or a test server.
     pub fn base_url(mut self, url: impl Into<String>) -> Self {
-        self.base_url = url.into();
+        self.base_url = Some(url.into());
         self
     }
 
-    /// Overrides the API version path segment (default `v1beta`).
+    /// Overrides the API version path segment (default `v1beta`, or `v1`
+    /// for Vertex AI).
     pub fn api_version(mut self, version: impl Into<String>) -> Self {
-        self.api_version = version.into();
+        self.api_version = Some(version.into());
         self
     }
 
@@ -153,31 +259,59 @@ impl GeminiBuilder {
         self
     }
 
-    /// Builds the client. Fails if the API key is missing or the model name
-    /// is invalid.
+    /// Builds the client. Fails if the credentials are missing or
+    /// conflicting, or the model, project or location name is invalid.
     pub fn build(self) -> Result<Gemini> {
-        let api_key = self
-            .api_key
-            .filter(|k| !k.0.trim().is_empty())
-            .ok_or_else(|| Error::Configuration("Gemini API key is missing".into()))?;
-        let model = normalize_model_name(&self.model)?;
-        let http = match self.http {
-            Some(c) => c,
-            None => {
-                let mut b = reqwest::Client::builder()
-                    .user_agent(concat!("adkit/", env!("CARGO_PKG_VERSION")));
-                if let Some(t) = self.timeout {
-                    b = b.timeout(t);
-                }
-                b.build().map_err(|e| Error::Transport(Box::new(e)))?
+        let api_key = self.api_key.filter(|k| !k.0.trim().is_empty());
+        let auth = match (api_key, self.token_source) {
+            (Some(_), Some(_)) => {
+                return Err(Error::Configuration(
+                    "set either an API key or an access token source, not both".into(),
+                ));
+            }
+            (Some(key), None) => Auth::ApiKey(key),
+            (None, Some(source)) => Auth::Token(source),
+            (None, None) if self.vertex.is_some() => {
+                return Err(Error::Configuration(
+                    "Vertex AI needs an access token source".into(),
+                ));
+            }
+            (None, None) => {
+                return Err(Error::Configuration("Gemini API key is missing".into()));
             }
         };
+        if let Some(v) = &self.vertex {
+            for (what, value) in [("project", &v.project), ("location", &v.location)] {
+                if !is_path_segment(value) {
+                    return Err(Error::InvalidArgument(format!(
+                        "invalid Vertex AI {what}: {value:?}"
+                    )));
+                }
+            }
+        }
+        let default_base = match &self.vertex {
+            Some(v) if v.location == "global" => "https://aiplatform.googleapis.com".to_owned(),
+            Some(v) => format!("https://{}-aiplatform.googleapis.com", v.location),
+            None => DEFAULT_BASE_URL.to_owned(),
+        };
+        let default_version = if self.vertex.is_some() {
+            "v1"
+        } else {
+            DEFAULT_API_VERSION
+        };
+        let base_url = self.base_url.unwrap_or(default_base);
+        let api_version = self
+            .api_version
+            .unwrap_or_else(|| default_version.to_owned());
+        let model = normalize_model_name(&self.model)?;
+        let http = super::http::client(self.http, self.timeout)?;
         Ok(Gemini {
             inner: Arc::new(Inner {
                 model,
-                api_key,
-                base_url: self.base_url.trim_end_matches('/').to_owned(),
-                api_version: self.api_version.trim_matches('/').to_owned(),
+                auth,
+                base_url: base_url.trim_end_matches('/').to_owned(),
+                api_version: api_version.trim_matches('/').to_owned(),
+                vertex: self.vertex,
                 http,
                 max_event_bytes: self.max_event_bytes,
             }),
@@ -185,14 +319,20 @@ impl GeminiBuilder {
     }
 }
 
+/// Whether `s` is safe as one URL path segment.
+fn is_path_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 /// Strips a `models/` prefix and checks the name is safe in a URL path.
 fn normalize_model_name(name: &str) -> Result<String> {
     let name = name.trim();
     let name = name.strip_prefix("models/").unwrap_or(name);
-    let valid = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let valid = is_path_segment(name);
     if valid {
         Ok(name.to_owned())
     } else {
@@ -223,27 +363,30 @@ impl Inner {
             Some(m) => normalize_model_name(m)?,
             None => self.model.clone(),
         };
-        let url = if req.stream {
-            format!(
-                "{}/{}/models/{model}:streamGenerateContent?alt=sse",
-                self.base_url, self.api_version
-            )
-        } else {
-            format!(
-                "{}/{}/models/{model}:generateContent",
-                self.base_url, self.api_version
-            )
+        let resource = match &self.vertex {
+            Some(v) => format!(
+                "projects/{}/locations/{}/publishers/google/models/{model}",
+                v.project, v.location
+            ),
+            None => format!("models/{model}"),
         };
+        let method = if req.stream {
+            "streamGenerateContent?alt=sse"
+        } else {
+            "generateContent"
+        };
+        let url = format!("{}/{}/{resource}:{method}", self.base_url, self.api_version);
         let body = serde_json::to_vec(&request_body(req)?)?;
-        let response = self
+        let request = self
             .http
             .post(url)
-            .header("x-goog-api-key", &self.api_key.0)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body)
-            .send()
-            .await
-            .map_err(transport)?;
+            .body(body);
+        let request = match &self.auth {
+            Auth::ApiKey(key) => request.header("x-goog-api-key", &key.0),
+            Auth::Token(source) => request.bearer_auth(source.access_token().await?),
+        };
+        let response = request.send().await.map_err(transport)?;
         if response.status().is_success() {
             Ok(response)
         } else {
@@ -262,25 +405,6 @@ impl Inner {
         out.turn_complete = true;
         Ok(out)
     }
-}
-
-fn transport(e: reqwest::Error) -> Error {
-    Error::Transport(Box::new(e.without_url()))
-}
-
-async fn read_limited(response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
-    let mut body = Vec::new();
-    let mut chunks = response.bytes_stream();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk.map_err(transport)?;
-        if body.len() + chunk.len() > limit {
-            return Err(Error::InvalidResponse(format!(
-                "response body exceeds {limit} bytes"
-            )));
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
 }
 
 fn api_error(status: u16, body: &[u8]) -> Error {
@@ -302,19 +426,12 @@ fn api_error(status: u16, body: &[u8]) -> Error {
             code: env.error.status,
             message: env.error.message,
         },
-        Err(_) => {
-            let text = String::from_utf8_lossy(body);
-            let mut message: String = text.chars().take(500).collect();
-            if message.is_empty() {
-                message = "no error details".into();
-            }
-            Error::Api {
-                provider: PROVIDER,
-                status,
-                code: None,
-                message,
-            }
-        }
+        Err(_) => Error::Api {
+            provider: PROVIDER,
+            status,
+            code: None,
+            message: body_excerpt(body),
+        },
     }
 }
 
@@ -414,92 +531,22 @@ fn convert(w: WireResponse) -> LlmResponse {
     }
 }
 
-struct StreamState {
-    inner: Arc<Inner>,
-    req: LlmRequest,
-    body: Option<BoxStream<'static, reqwest::Result<bytes::Bytes>>>,
-    decoder: Option<SseDecoder>,
-    aggregator: Option<StreamAggregator>,
-    queue: VecDeque<Result<LlmResponse>>,
-    done: bool,
-}
-
 fn stream_generate(inner: Arc<Inner>, req: LlmRequest) -> LlmResponseStream {
     let max = inner.max_event_bytes;
-    let state = StreamState {
-        inner,
-        req,
-        body: None,
-        decoder: Some(SseDecoder::new(max)),
-        aggregator: Some(StreamAggregator::new()),
-        queue: VecDeque::new(),
-        done: false,
-    };
-    stream::unfold(state, |mut st| async move {
-        loop {
-            if let Some(item) = st.queue.pop_front() {
-                if item.is_err() {
-                    st.done = true;
-                    st.queue.clear();
-                }
-                return Some((item, st));
-            }
-            if st.done {
-                return None;
-            }
-            let Some(body) = st.body.as_mut() else {
-                match st.inner.send(&st.req).await {
-                    Ok(response) => st.body = Some(response.bytes_stream().boxed()),
-                    Err(e) => {
-                        st.done = true;
-                        return Some((Err(e), st));
-                    }
-                }
-                continue;
-            };
-            match body.next().await {
-                Some(Ok(chunk)) => {
-                    let decoder = st
-                        .decoder
-                        .as_mut()
-                        .expect("decoder present until stream end");
-                    match decoder.push(&chunk) {
-                        Ok(events) => {
-                            for data in events {
-                                let item = handle_event(
-                                    &data,
-                                    st.aggregator.as_mut().expect("aggregator present"),
-                                );
-                                st.queue.push_back(item);
-                            }
-                        }
-                        Err(e) => st.queue.push_back(Err(e)),
-                    }
-                }
-                Some(Err(e)) => st.queue.push_back(Err(transport(e))),
-                None => {
-                    st.done = true;
-                    let decoder = st.decoder.take().expect("decoder present until stream end");
-                    let mut aggregator = st.aggregator.take().expect("aggregator present");
-                    match decoder.finish() {
-                        Ok(Some(data)) => st.queue.push_back(handle_event(&data, &mut aggregator)),
-                        Ok(None) => {}
-                        Err(e) => st.queue.push_back(Err(e)),
-                    }
-                    if !st.queue.iter().any(Result::is_err) {
-                        if let Some(done) = aggregator.finish() {
-                            st.queue.push_back(Ok(done));
-                        }
-                    }
-                    // `done` is set; the loop drains the queue and then ends.
-                    if st.queue.is_empty() {
-                        return None;
-                    }
-                }
-            }
-        }
-    })
-    .boxed()
+    let send = async move { inner.send(&req).await };
+    sse_stream(send, max, GeminiStream(StreamAggregator::new()))
+}
+
+struct GeminiStream(StreamAggregator);
+
+impl StreamHandler for GeminiStream {
+    fn event(&mut self, data: &str) -> Result<Vec<LlmResponse>> {
+        Ok(vec![handle_event(data, &mut self.0)?])
+    }
+
+    fn finish(self) -> Result<Vec<LlmResponse>> {
+        Ok(self.0.finish().into_iter().collect())
+    }
 }
 
 fn handle_event(data: &str, aggregator: &mut StreamAggregator) -> Result<LlmResponse> {

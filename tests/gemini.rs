@@ -349,3 +349,48 @@ async fn streamed_final_response_matches_non_streaming() {
     assert_eq!(streamed.model_version, whole.model_version);
     assert_eq!(streamed.turn_complete, whole.turn_complete);
 }
+
+#[tokio::test]
+async fn vertex_ai_path_and_bearer_token() {
+    use adkit::model::StaticToken;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/v1/projects/my-proj/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent",
+        ))
+        .and(header("authorization", "Bearer ya29.token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "hi"}]}, "finishReason": "STOP"}]
+        })))
+        .mount(&server)
+        .await;
+    let model = Gemini::builder("gemini-2.5-flash")
+        .vertex("my-proj", "us-central1")
+        .access_token_source(StaticToken::new("ya29.token"))
+        .base_url(server.uri())
+        .build()
+        .unwrap();
+    let out = collect(&model, LlmRequest::new([Content::user("hi")])).await;
+    assert_eq!(out[0].as_ref().unwrap().text_content(), "hi");
+    let requests = server.received_requests().await.unwrap();
+    assert!(requests[0].headers.get("x-goog-api-key").is_none());
+}
+
+#[test]
+fn vertex_configuration_is_validated() {
+    use adkit::model::StaticToken;
+    let no_token = Gemini::builder("m").vertex("p", "global").build();
+    assert!(matches!(no_token, Err(Error::Configuration(_))));
+    let both = Gemini::builder("m")
+        .api_key("k")
+        .access_token_source(StaticToken::new("t"))
+        .build();
+    assert!(matches!(both, Err(Error::Configuration(_))));
+    let bad_project = Gemini::builder("m")
+        .vertex("../x", "global")
+        .access_token_source(StaticToken::new("t"))
+        .build();
+    assert!(matches!(bad_project, Err(Error::InvalidArgument(_))));
+    let dbg = format!("{:?}", StaticToken::new("ya29.secret"));
+    assert!(!dbg.contains("ya29.secret"), "{dbg}");
+}

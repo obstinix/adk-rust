@@ -18,6 +18,8 @@ mod exit_loop;
 mod function;
 mod memory;
 
+use std::sync::Arc;
+
 use futures::future::BoxFuture;
 use serde_json::Value;
 
@@ -66,6 +68,18 @@ pub trait Tool: Send + Sync + 'static {
     }
 }
 
+/// A group of tools resolved before each model call.
+///
+/// Toolsets suit tools that are discovered at run time, such as the tools of
+/// an MCP server (`McpToolset`, feature `mcp`). An agent asks each
+/// of its toolsets for tools at every model call, so a toolset can connect
+/// lazily, cache, or return different tools as state changes. A tool name
+/// that is already taken in the agent fails the run.
+pub trait Toolset: Send + Sync + 'static {
+    /// The tools available for the next model call.
+    fn tools<'a>(&'a self, ctx: &'a ToolContext) -> BoxFuture<'a, Result<Vec<Arc<dyn Tool>>>>;
+}
+
 /// Checks that `name` is usable as a function name: 1–64 characters from
 /// `a-z A-Z 0-9 _ -`, starting with a letter or underscore.
 pub(crate) fn validate_function_name(name: &str) -> Result<()> {
@@ -100,7 +114,7 @@ mod tests {
 
     #[test]
     fn tool_is_object_safe() {
-        fn takes(_: &dyn Tool) {}
+        fn takes(_: &dyn Tool, _: &dyn Toolset) {}
         let _ = takes;
     }
 }

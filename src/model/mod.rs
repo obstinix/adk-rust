@@ -11,9 +11,15 @@
 //! Dropping the stream cancels the request.
 
 mod aggregator;
+#[cfg(feature = "anthropic")]
+pub mod anthropic;
 #[cfg(feature = "gemini")]
 pub mod gemini;
-#[cfg(feature = "gemini")]
+#[cfg(any(feature = "gemini", feature = "openai"))]
+mod http;
+#[cfg(feature = "openai")]
+pub mod openai;
+#[cfg(any(feature = "gemini", feature = "openai"))]
 mod sse;
 
 use std::fmt;
@@ -24,7 +30,7 @@ use serde_json::Value;
 
 pub use aggregator::StreamAggregator;
 #[cfg(feature = "gemini")]
-pub use gemini::Gemini;
+pub use gemini::{AccessTokenSource, Gemini, StaticToken};
 
 use crate::Result;
 use crate::types::{Content, JsonObject, Role};

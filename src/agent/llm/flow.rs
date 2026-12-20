@@ -129,9 +129,21 @@ async fn build_request(
     });
     let mut instruction = instruction.unwrap_or_default();
     let mut tools = agent.tools.clone();
+    for toolset in &agent.toolsets {
+        for tool in toolset.tools(cb_ctx).await? {
+            if tools.iter().any(|t| t.name() == tool.name()) {
+                return Err(crate::Error::Configuration(format!(
+                    "agent '{}' has two tools named {:?}",
+                    agent.name,
+                    tool.name()
+                )));
+            }
+            tools.push(tool);
+        }
+    }
 
     let targets = transfer_targets(ctx.root_agent(), ctx.agent());
-    if !targets.is_empty() && !agent.tools.iter().any(|t| t.name() == TRANSFER_TOOL) {
+    if !targets.is_empty() && !tools.iter().any(|t| t.name() == TRANSFER_TOOL) {
         let parent = find_parent(ctx.root_agent(), &agent.name)
             .filter(|p| targets.iter().any(|t| t.name() == p.name()))
             .map(|p| p.name().to_owned());

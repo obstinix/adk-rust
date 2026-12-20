@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M7).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M8).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -13,12 +13,15 @@
 //!   (`app:`, `user:`, `temp:`), the [`SessionService`] trait and an
 //!   [`InMemorySessionService`].
 //! - [`model`]: the [`Model`](model::Model) trait, request/response types,
-//!   streaming aggregation and, with the default `gemini` feature, a Gemini
-//!   client.
+//!   streaming aggregation, and clients for Gemini (feature `gemini`, on by
+//!   default; Vertex AI sign-in with `vertex`), OpenAI-compatible APIs
+//!   (`openai`) and Claude (`anthropic`).
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
 //! - [`tool`]: the [`Tool`](tool::Tool) trait, typed
-//!   [`FunctionTool`](tool::FunctionTool)s, [`AgentTool`](tool::AgentTool)
-//!   and [`ExitLoopTool`](tool::ExitLoopTool).
+//!   [`FunctionTool`](tool::FunctionTool)s, [`AgentTool`](tool::AgentTool),
+//!   [`ExitLoopTool`](tool::ExitLoopTool) and the
+//!   [`Toolset`](tool::Toolset) trait.
+//! - `mcp` (feature `mcp`): tools from MCP servers.
 //! - [`agent`]: the [`Agent`](agent::Agent) trait,
 //!   [`LlmAgent`](agent::LlmAgent) (instructions, tools, callbacks),
 //!   the workflow agents [`SequentialAgent`](agent::SequentialAgent),
@@ -33,7 +36,7 @@
 //! - [`telemetry`]: the `tracing` spans `adkit` emits.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! MCP, persistent storage and more model providers arrive in later
+//! Persistent storage and ADK 2.0 graph workflows arrive in later
 //! milestones.
 //!
 //! ```
@@ -60,6 +63,8 @@
 pub mod agent;
 pub mod artifact;
 pub mod error;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 pub mod memory;
 pub mod model;
 pub mod platform;
@@ -91,7 +96,7 @@ pub mod prelude {
         CreateSessionRequest, Event, EventActions, GetSessionRequest, InMemorySessionService,
         ListSessionsRequest, Session, SessionKey, SessionService,
     };
-    pub use crate::tool::{AgentTool, ExitLoopTool, FunctionTool, Tool};
+    pub use crate::tool::{AgentTool, ExitLoopTool, FunctionTool, Tool, Toolset};
     pub use crate::types::{Content, FunctionCall, FunctionResponse, Part, PartData, Role};
 }
 

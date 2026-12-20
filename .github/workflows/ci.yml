@@ -46,13 +46,33 @@ jobs:
       - run: cargo test --no-default-features
       - run: cargo run --example custom_agent
 
+  # The core needs Rust 1.85; some optional features need newer releases
+  # because their dependencies do.
   msrv:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust: "1.85"
+            features: --features gemini,openai,testing
+          - rust: "1.88"
+            features: --features gemini,openai,testing,mcp
+          - rust: "1.93"
+            features: --features vertex
+          - rust: "1.94.1"
+            features: --all-features
+    name: msrv (${{ matrix.rust }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@1.85
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-features --lib
+      # Re-resolve so each dependency gets a release this toolchain can build
+      # where one exists (Cargo's MSRV-aware resolver).
+      - run: cargo update
+      - run: cargo check --lib ${{ matrix.features }}
 
   docs:
     runs-on: ubuntu-latest

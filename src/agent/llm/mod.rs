@@ -19,13 +19,16 @@ use super::{
     TransferPolicy, agent_callback, validate_agent_name, validate_agent_tree, with_agent_callbacks,
 };
 use crate::model::{GenerateConfig, LlmRequest, LlmResponse, Model};
-use crate::tool::Tool;
+use crate::tool::{Tool, Toolset};
 use crate::types::{Content, JsonObject};
 use crate::{Error, Result};
 
 /// What a before-model callback decided.
 #[derive(Debug)]
 #[non_exhaustive]
+// One value per model call; boxing the request would only complicate
+// callbacks. (The size grows when serde_json's `preserve_order` is on.)
+#[allow(clippy::large_enum_variant)]
 pub enum BeforeModel {
     /// Call the model with this (possibly modified) request.
     Continue(LlmRequest),
@@ -77,6 +80,7 @@ struct LlmInner {
     model: Arc<dyn Model>,
     instruction: Option<Instruction>,
     tools: Vec<Arc<dyn Tool>>,
+    toolsets: Vec<Arc<dyn Toolset>>,
     sub_agents: Vec<Arc<dyn Agent>>,
     transfer_policy: TransferPolicy,
     config: GenerateConfig,
@@ -147,6 +151,7 @@ impl LlmAgent {
             model: None,
             instruction: None,
             tools: Vec::new(),
+            toolsets: Vec::new(),
             sub_agents: Vec::new(),
             transfer_policy: TransferPolicy::default(),
             config: GenerateConfig::default(),
@@ -198,6 +203,7 @@ pub struct LlmAgentBuilder {
     model: Option<Arc<dyn Model>>,
     instruction: Option<Instruction>,
     tools: Vec<Arc<dyn Tool>>,
+    toolsets: Vec<Arc<dyn Toolset>>,
     sub_agents: Vec<Arc<dyn Agent>>,
     transfer_policy: TransferPolicy,
     config: GenerateConfig,
@@ -266,6 +272,18 @@ impl LlmAgentBuilder {
     /// Adds a tool shared with other agents.
     pub fn shared_tool(mut self, tool: Arc<dyn Tool>) -> Self {
         self.tools.push(tool);
+        self
+    }
+
+    /// Adds a toolset: a group of tools resolved before each model call,
+    /// such as the tools of an MCP server.
+    pub fn toolset(self, toolset: impl Toolset) -> Self {
+        self.shared_toolset(Arc::new(toolset))
+    }
+
+    /// Adds a toolset shared with other agents.
+    pub fn shared_toolset(mut self, toolset: Arc<dyn Toolset>) -> Self {
+        self.toolsets.push(toolset);
         self
     }
 
@@ -413,6 +431,7 @@ impl LlmAgentBuilder {
                 model,
                 instruction: self.instruction,
                 tools: self.tools,
+                toolsets: self.toolsets,
                 sub_agents: self.sub_agents,
                 transfer_policy: self.transfer_policy,
                 config: self.config,
