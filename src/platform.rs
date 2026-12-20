@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures::FutureExt;
+use futures::channel::oneshot;
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 /// A point in time, stored as seconds since the Unix epoch.
@@ -55,6 +58,37 @@ impl Timestamp {
 pub trait Clock: Send + Sync + 'static {
     /// Returns the current time.
     fn now(&self) -> Timestamp;
+
+    /// Completes after `duration` of real time has passed.
+    ///
+    /// Graph workflows use it to wait between retries of a failed node and to
+    /// time nodes out. The default implementation needs no async runtime: it
+    /// parks a short-lived thread for the duration. Override it to use your
+    /// runtime's timer instead, for example `tokio::time::sleep`.
+    fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
+        thread_sleep(duration)
+    }
+}
+
+/// Completes after `duration`, using a parked thread rather than a runtime
+/// timer.
+fn thread_sleep(duration: Duration) -> BoxFuture<'static, ()> {
+    if duration.is_zero() {
+        return futures::future::ready(()).boxed();
+    }
+    let (tx, rx) = oneshot::channel::<()>();
+    let spawned = std::thread::Builder::new()
+        .name("adkit-sleep".into())
+        .spawn(move || {
+            std::thread::sleep(duration);
+            let _ = tx.send(());
+        });
+    match spawned {
+        Ok(_) => rx.map(|_| ()).boxed(),
+        // Without a thread there is no way to wait; do not wait at all rather
+        // than never completing.
+        Err(_) => futures::future::ready(()).boxed(),
+    }
 }
 
 /// A source of unique identifiers for events and sessions.
@@ -174,6 +208,11 @@ impl Platform {
     pub fn new_id(&self) -> String {
         self.ids.new_id()
     }
+
+    /// Completes after `duration`; see [`Clock::sleep`].
+    pub fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
+        self.clock.sleep(duration)
+    }
 }
 
 impl Default for Platform {
@@ -223,6 +262,14 @@ mod tests {
         assert_eq!(platform.now().as_secs_f64(), 101.5);
         assert_eq!(platform.new_id(), "ev-1");
         assert_eq!(platform.new_id(), "ev-2");
+    }
+
+    #[tokio::test]
+    async fn default_sleep_waits_at_least_the_duration() {
+        let start = std::time::Instant::now();
+        Platform::system().sleep(Duration::from_millis(20)).await;
+        assert!(start.elapsed() >= Duration::from_millis(20));
+        Platform::system().sleep(Duration::ZERO).await;
     }
 
     #[test]

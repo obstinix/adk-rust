@@ -82,6 +82,26 @@ pub enum Error {
     #[error("storage error: {0}")]
     Storage(#[source] Box<dyn std::error::Error + Send + Sync>),
 
+    /// A graph workflow node failed, after any retries.
+    #[error("node {node:?} failed: {source}")]
+    Node {
+        /// Name of the node.
+        node: String,
+        /// Why it failed.
+        #[source]
+        source: Box<Error>,
+    },
+
+    /// A graph workflow could not continue: a node broke a rule of the graph
+    /// (for example, produced two outputs), or a paused workflow got a reply
+    /// that answers none of its open requests.
+    #[error("workflow error: {0}")]
+    Workflow(String),
+
+    /// An operation took longer than allowed.
+    #[error("timed out after {0:?}")]
+    Timeout(std::time::Duration),
+
     /// A configured limit was reached (for example, the number of model calls
     /// in one invocation).
     #[error("limit exceeded: {0}")]

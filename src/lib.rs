@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1 plus milestone M9).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M10).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -34,11 +34,11 @@
 //! - [`artifact`] and [`memory`]: versioned artifacts (in memory or, with
 //!   `file-artifacts`, as files) and searchable memory of past sessions.
 //! - [`compaction`]: summarizing old events in long sessions.
+//! - [`graph`]: ADK 2.0 graph workflows: nodes, routed edges, joins,
+//!   retries and pauses for human input.
 //! - [`plugin`]: runner-wide [`Plugin`](plugin::Plugin) hooks.
 //! - [`telemetry`]: the `tracing` spans `adkit` emits.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
-//!
-//! ADK 2.0 graph workflows arrive in a later milestone.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -65,6 +65,7 @@ pub mod agent;
 pub mod artifact;
 pub mod compaction;
 pub mod error;
+pub mod graph;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod memory;

@@ -99,6 +99,38 @@ pub struct Event {
         deserialize_with = "null_as_default"
     )]
     pub long_running_tool_ids: BTreeSet<String>,
+    /// The value a graph workflow node produced, passed to the nodes after it.
+    /// See [`graph`](crate::graph).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
+    /// Route values a graph workflow node chose; outgoing edges labelled with
+    /// one of them are followed. See [`graph`](crate::graph).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_default"
+    )]
+    pub routes: Vec<String>,
+    /// Which graph workflow node produced the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_info: Option<NodeInfo>,
+}
+
+/// Identifies the graph workflow node that produced an [`Event`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct NodeInfo {
+    /// `"{workflow}/{node}"`.
+    #[serde(default)]
+    pub path: String,
+}
+
+impl NodeInfo {
+    /// Node info with the given path.
+    pub fn new(path: impl Into<String>) -> Self {
+        NodeInfo { path: path.into() }
+    }
 }
 
 impl Event {
@@ -126,6 +158,9 @@ impl Event {
             custom_metadata: None,
             actions: EventActions::default(),
             long_running_tool_ids: BTreeSet::new(),
+            output: None,
+            routes: Vec::new(),
+            node_info: None,
         }
     }
 
@@ -159,6 +194,18 @@ impl Event {
     /// Marks the event as a streaming fragment.
     pub fn with_partial(mut self, partial: bool) -> Self {
         self.partial = partial;
+        self
+    }
+
+    /// Sets the graph node output (see [`Event::output`]).
+    pub fn with_output(mut self, output: impl Into<Value>) -> Self {
+        self.output = Some(output.into());
+        self
+    }
+
+    /// Adds a graph route value (see [`Event::routes`]).
+    pub fn with_route(mut self, route: impl ToString) -> Self {
+        self.routes.push(route.to_string());
         self
     }
 
@@ -442,6 +489,26 @@ mod tests {
         );
         let back: Event = serde_json::from_value(v).unwrap();
         assert_eq!(back, e);
+    }
+
+    #[test]
+    fn graph_fields_use_adk_names() {
+        let mut e = base()
+            .with_output(json!({"n": 1}))
+            .with_route("yes")
+            .with_route(7);
+        e.node_info = Some(NodeInfo::new("wf/a"));
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["output"], json!({"n": 1}));
+        assert_eq!(v["routes"], json!(["yes", "7"]));
+        assert_eq!(v["nodeInfo"], json!({"path": "wf/a"}));
+        assert_eq!(serde_json::from_value::<Event>(v).unwrap(), e);
+        // `null` reads as absent.
+        let mut v = serde_json::to_value(base()).unwrap();
+        v["output"] = Value::Null;
+        v["routes"] = Value::Null;
+        v["nodeInfo"] = Value::Null;
+        assert_eq!(serde_json::from_value::<Event>(v).unwrap(), base());
     }
 
     #[test]
