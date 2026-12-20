@@ -8,6 +8,20 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `session::SqlSessionService` (features `sqlite` and `postgres`, through
+  `sqlx`): sessions, events and scoped state in SQL tables created on
+  connect; one row per state key so concurrent writers never lose updates;
+  appends are transactional.
+- `artifact::FileArtifactService` (feature `file-artifacts`): artifact
+  versions as JSON files under a root directory, with names encoded as
+  safe path components and versions claimed atomically.
+- `compaction`: ADK's sliding-window event compaction:
+  `CompactionConfig`, the `EventsSummarizer` trait, `LlmEventSummarizer`
+  (ADK's prompt), `RunnerBuilder::compaction`, and
+  `EventActions::compaction` with `EventCompaction`. LLM agents read
+  summaries in place of the events they cover.
+- `Error::Storage` for database and file-system failures.
+
 - `tool::Toolset`: groups of tools resolved before each model call;
   `LlmAgentBuilder::toolset` and `shared_toolset`.
 - `mcp::McpToolset` (feature `mcp`, through `rmcp`): the tools of an MCP

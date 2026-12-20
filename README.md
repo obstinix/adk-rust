@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M8 (milestone 8 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M9 (milestone 9 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -28,8 +28,9 @@ change before 1.0.
 | M5 | Parallel and loop agents, delegation between agents | done |
 | M6 | Plugins, tracing spans, cancellation signal, streaming parity | done |
 | M7 | Memory and artifacts | done |
-| M8 | MCP tools and more model providers | **done** |
-| M9 | Persistent sessions and context compaction | next |
+| M8 | MCP tools and more model providers | done |
+| M9 | Persistent sessions, file artifacts, context compaction | **done** |
+| M10 | ADK 2.0 graph workflows | next |
 
 ## What works today
 
@@ -52,7 +53,8 @@ change before 1.0.
   started as a child process (stdio, with an environment allowlist) or
   reached over streamable HTTP, with name filtering and prefixes.
 - **Artifacts and memory:** versioned session and user artifacts saved from
-  tools and callbacks (recorded in events), `LoadArtifactsTool` to show them
+  tools and callbacks (recorded in events), kept in memory or as files
+  (`FileArtifactService`, `file-artifacts` feature), `LoadArtifactsTool` to show them
   to the model, and searchable memory of past sessions through
   `LoadMemoryTool` and `PreloadMemoryTool`. In-memory services included.
 - **Plugins:** runner-wide hooks (user message, run, every event, agent,
@@ -72,7 +74,12 @@ change before 1.0.
   completions API (OpenAI, Ollama, vLLM, OpenRouter, ...), and Claude through
   Anthropic's official Rust SDK.
 - **Sessions:** `Event`/`EventActions`, scoped state (`app:`, `user:`,
-  session, `temp:`), the `SessionService` trait and an in-memory service.
+  session, `temp:`), the `SessionService` trait, an in-memory service, and
+  `SqlSessionService` for SQLite and PostgreSQL (`sqlite`/`postgres`
+  features). One conformance suite runs against every backend.
+- **Compaction:** ADK's sliding-window compaction: after every N
+  invocations an LLM summary replaces older turns in the model's history,
+  without deleting the stored events.
 - **Testing:** `MockModel` (`testing` feature), and an injectable clock and
   id generator for reproducible event logs.
 
@@ -118,8 +125,8 @@ and [`custom_agent`](examples/custom_agent.rs), which runs offline:
 cargo run --example custom_agent
 ```
 
-Not yet: persistent storage, tool confirmation (human approval), MCP
-resources and prompts, and ADK 2.0 graph workflows.
+Not yet: tool confirmation (human approval), MCP resources and prompts,
+token-based compaction, persistent memory, and ADK 2.0 graph workflows.
 
 ## Cargo features
 
@@ -130,6 +137,9 @@ resources and prompts, and ADK 2.0 graph workflows.
 | `mcp` | no | `mcp::McpToolset`, through the official `rmcp` SDK | 1.88 |
 | `vertex` | no | `Gemini::vertex_from_env` (Application Default Credentials) | 1.93 |
 | `anthropic` | no | `model::anthropic::Claude`, through the official `anthropic` SDK (beta) | 1.94.1 |
+| `sqlite` | no | `session::SqlSessionService` for SQLite, through `sqlx` | 1.94 |
+| `postgres` | no | `session::SqlSessionService` for PostgreSQL, through `sqlx` | 1.94 |
+| `file-artifacts` | no | `artifact::FileArtifactService` | 1.85 |
 | `testing` | no | `testing::MockModel` | 1.85 |
 
 The Rust column is the minimum version with that feature enabled; the
