@@ -13,7 +13,8 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
    - In `CHANGELOG.md`, give the release's section its date
      (`## [0.2.0] - 2026-12-31`) and leave an empty `## [Unreleased]` above
      it.
-   - Update the status line in `README.md`.
+   - Check that `README.md` and `site/index.html` still name the current
+     minor version (`adkit = "0.2"`).
 
 3. **Check the package.**
 
@@ -42,7 +43,8 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
    cargo publish
    ```
 
-   A published version cannot be deleted, only yanked.
+   A published version cannot be deleted, only yanked. Every push to
+   `main` republishes the documentation site, including the API reference.
 
 6. **Announce.** Create a GitHub release from the tag with the changelog
    section as its notes. docs.rs builds the documentation (all features,

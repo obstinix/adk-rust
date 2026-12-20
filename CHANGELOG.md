@@ -7,7 +7,7 @@ in the README.
 
 ## [Unreleased]
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-21
 
 The first version intended for crates.io (0.1.0 was never published). Adds
 multi-agent workflows, more model providers, persistence, ADK 2.0 graph
@@ -94,7 +94,10 @@ Integration and operations:
 - `Runner::app_name` and `Runner::agent`; `Clock::sleep` and
   `Platform::sleep`.
 - `Error::Storage`, `Error::Node`, `Error::Workflow` and `Error::Timeout`.
-- Feature badges on docs.rs; `SECURITY.md`; `RELEASING.md`.
+- Documentation: a site at <https://obstinix.github.io/adk-rust/> with the
+  API reference, a design document (`docs/design.md`) that lists every
+  difference from ADK, `SECURITY.md` and `RELEASING.md`, and feature badges
+  on docs.rs. The README's examples are compiled as doctests.
 
 ### Changed
 
