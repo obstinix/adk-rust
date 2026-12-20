@@ -1,8 +1,8 @@
 # Contributing to adkit
 
-Thanks for your interest. The project follows the roadmap
-in [docs/research/m0-research-report.md](docs/research/m0-research-report.md).
-Please open an issue to discuss larger changes before writing code.
+Thanks for your interest. [docs/design.md](docs/design.md) explains how the
+crate works and where it follows or departs from Google's ADK; read it before
+larger changes, and open an issue to discuss them before writing code.
 
 ## Ground rules
 

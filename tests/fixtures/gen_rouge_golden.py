@@ -93,8 +93,8 @@ PAIRS = [
 
 def main():
     text = ""
-    for path in ["README.md", "docs/research/m0-research-report.md", "CHANGELOG.md",
-                 "CONTRIBUTING.md"] + glob.glob("src/**/*.rs", recursive=True):
+    paths = glob.glob("*.md") + glob.glob("docs/*.md") + glob.glob("src/**/*.rs", recursive=True)
+    for path in sorted(paths):
         with open(path, encoding="utf-8") as f:
             text += f.read().lower() + " "
     words = sorted(set(re.findall(r"[a-z]+", text)) | set(EXTRA_WORDS))
