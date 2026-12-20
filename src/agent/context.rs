@@ -1,0 +1,336 @@
+//! Execution contexts handed to agents, tools and callbacks.
+
+use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde_json::Value;
+
+use super::Agent;
+use crate::platform::Platform;
+use crate::session::{Event, EventActions, Session, SessionService};
+use crate::types::Content;
+use crate::{Error, Result};
+
+/// How model responses are delivered during a run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StreamingMode {
+    /// One complete response per model call.
+    #[default]
+    None,
+    /// Partial responses as they are generated (server-sent events), followed
+    /// by the complete response. Partial events are yielded to the caller but
+    /// never stored in the session.
+    Sse,
+}
+
+/// Settings for one [`Runner`](crate::runner::Runner) invocation.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RunConfig {
+    /// How model responses are delivered.
+    pub streaming_mode: StreamingMode,
+    /// Upper bound on model calls in one invocation (default 500), guarding
+    /// against runaway tool loops. Exceeding it fails the run with
+    /// [`Error::LimitExceeded`].
+    pub max_llm_calls: u32,
+}
+
+impl Default for RunConfig {
+    fn default() -> Self {
+        RunConfig {
+            streaming_mode: StreamingMode::None,
+            max_llm_calls: 500,
+        }
+    }
+}
+
+impl RunConfig {
+    /// Sets the streaming mode.
+    pub fn streaming(mut self, mode: StreamingMode) -> Self {
+        self.streaming_mode = mode;
+        self
+    }
+
+    /// Sets the model-call limit.
+    pub fn max_llm_calls(mut self, n: u32) -> Self {
+        self.max_llm_calls = n;
+        self
+    }
+}
+
+/// The session being worked on during an invocation, shared between the
+/// runner (which appends events) and agents (which read history and state).
+///
+/// The runner takes the session out while an append is in progress; agents
+/// are suspended at that moment because the runner only appends between
+/// polls of the agent's event stream.
+#[derive(Clone)]
+pub(crate) struct SessionHandle(Arc<Mutex<Option<Session>>>);
+
+impl SessionHandle {
+    pub(crate) fn new(session: Session) -> Self {
+        SessionHandle(Arc::new(Mutex::new(Some(session))))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Session>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn read<R>(&self, f: impl FnOnce(&Session) -> R) -> R {
+        let guard = self.lock();
+        let session = guard
+            .as_ref()
+            .expect("session is only taken out while the agent stream is suspended");
+        f(session)
+    }
+
+    /// Appends through `service`, keeping the handle's session current.
+    pub(crate) async fn append(&self, service: &dyn SessionService, event: Event) -> Result<Event> {
+        let mut session = self
+            .lock()
+            .take()
+            .ok_or_else(|| Error::InvalidArgument("concurrent append on one session".into()))?;
+        let result = service.append_event(&mut session, event).await;
+        *self.lock() = Some(session);
+        result
+    }
+}
+
+struct InvocationInner {
+    invocation_id: String,
+    session: SessionHandle,
+    user_content: Option<Content>,
+    run_config: RunConfig,
+    platform: Platform,
+    ended: AtomicBool,
+}
+
+/// Everything an agent needs while it runs: the session, the current agent,
+/// the invocation id and settings.
+///
+/// An invocation is one user turn: it starts with a user message and ends
+/// when the root agent's event stream ends. Cloning is cheap.
+#[derive(Clone)]
+pub struct InvocationContext {
+    inner: Arc<InvocationInner>,
+    agent: Arc<dyn Agent>,
+    branch: Option<String>,
+}
+
+impl fmt::Debug for InvocationContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InvocationContext")
+            .field("invocation_id", &self.inner.invocation_id)
+            .field("agent", &self.agent.name())
+            .field("branch", &self.branch)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InvocationContext {
+    pub(crate) fn new(
+        invocation_id: String,
+        session: SessionHandle,
+        agent: Arc<dyn Agent>,
+        user_content: Option<Content>,
+        run_config: RunConfig,
+        platform: Platform,
+    ) -> Self {
+        InvocationContext {
+            inner: Arc::new(InvocationInner {
+                invocation_id,
+                session,
+                user_content,
+                run_config,
+                platform,
+                ended: AtomicBool::new(false),
+            }),
+            agent,
+            branch: None,
+        }
+    }
+
+    /// A context for running `agent` within the same invocation.
+    pub fn with_agent(&self, agent: Arc<dyn Agent>) -> Self {
+        InvocationContext {
+            agent,
+            ..self.clone()
+        }
+    }
+
+    /// A context whose events are recorded on `branch`.
+    pub fn with_branch(&self, branch: impl Into<String>) -> Self {
+        InvocationContext {
+            branch: Some(branch.into()),
+            ..self.clone()
+        }
+    }
+
+    /// Id of this invocation.
+    pub fn invocation_id(&self) -> &str {
+        &self.inner.invocation_id
+    }
+
+    /// The agent currently running.
+    pub fn agent(&self) -> &Arc<dyn Agent> {
+        &self.agent
+    }
+
+    /// Name of the agent currently running.
+    pub fn agent_name(&self) -> &str {
+        self.agent.name()
+    }
+
+    /// The branch events are recorded on, if any.
+    pub fn branch(&self) -> Option<&str> {
+        self.branch.as_deref()
+    }
+
+    /// The user message that started this invocation.
+    pub fn user_content(&self) -> Option<&Content> {
+        self.inner.user_content.as_ref()
+    }
+
+    /// Settings for this invocation.
+    pub fn run_config(&self) -> &RunConfig {
+        &self.inner.run_config
+    }
+
+    /// The clock and id source.
+    pub fn platform(&self) -> &Platform {
+        &self.inner.platform
+    }
+
+    /// Runs `f` with read access to the current session (state and events).
+    /// Do not block inside `f`.
+    pub fn with_session<R>(&self, f: impl FnOnce(&Session) -> R) -> R {
+        self.inner.session.read(f)
+    }
+
+    /// A state value, including `app:`, `user:` and in-invocation `temp:` keys.
+    pub fn state(&self, key: &str) -> Option<Value> {
+        self.with_session(|s| s.state.get(key).cloned())
+    }
+
+    /// Application name of the session.
+    pub fn app_name(&self) -> String {
+        self.with_session(|s| s.app_name.clone())
+    }
+
+    /// User id of the session.
+    pub fn user_id(&self) -> String {
+        self.with_session(|s| s.user_id.clone())
+    }
+
+    /// Id of the session.
+    pub fn session_id(&self) -> String {
+        self.with_session(|s| s.id.clone())
+    }
+
+    /// A new event authored by the current agent, on the current branch.
+    pub fn new_event(&self) -> Event {
+        let mut event = Event::new(
+            &self.inner.platform,
+            &self.inner.invocation_id,
+            self.agent.name(),
+        );
+        event.branch.clone_from(&self.branch);
+        event
+    }
+
+    /// Ends the invocation: agents stop at their next check.
+    pub fn end_invocation(&self) {
+        self.inner.ended.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether [`end_invocation`](Self::end_invocation) was called.
+    pub fn is_ended(&self) -> bool {
+        self.inner.ended.load(Ordering::SeqCst)
+    }
+}
+
+/// The context passed to tools and callbacks.
+///
+/// Reads see the session state plus changes made earlier through this
+/// context. Writes ([`set_state`](Self::set_state), [`actions`](Self::actions))
+/// are recorded in an [`EventActions`] that the agent attaches to the event
+/// it emits next (for a tool, the function response event), so they are
+/// applied and persisted together with that event.
+///
+/// One context type serves tools and every callback, as in ADK Go 2.x.
+/// Cloning shares the recorded actions.
+#[derive(Clone)]
+pub struct CallbackContext {
+    invocation: InvocationContext,
+    function_call_id: Option<String>,
+    actions: Arc<Mutex<EventActions>>,
+}
+
+/// The context passed to tools. Same type as [`CallbackContext`].
+pub type ToolContext = CallbackContext;
+
+impl fmt::Debug for CallbackContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CallbackContext")
+            .field("invocation", &self.invocation)
+            .field("function_call_id", &self.function_call_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl CallbackContext {
+    pub(crate) fn new(invocation: InvocationContext, function_call_id: Option<String>) -> Self {
+        CallbackContext {
+            invocation,
+            function_call_id,
+            actions: Arc::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, EventActions> {
+        self.actions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The invocation this context belongs to.
+    pub fn invocation(&self) -> &InvocationContext {
+        &self.invocation
+    }
+
+    /// Name of the agent currently running.
+    pub fn agent_name(&self) -> &str {
+        self.invocation.agent_name()
+    }
+
+    /// Id of the function call being executed (tools only).
+    pub fn function_call_id(&self) -> Option<&str> {
+        self.function_call_id.as_deref()
+    }
+
+    /// A state value: a change recorded through this context if any,
+    /// otherwise the session's value.
+    pub fn state(&self, key: &str) -> Option<Value> {
+        if let Some(v) = self.lock().state_delta.get(key) {
+            return Some(v.clone());
+        }
+        self.invocation.state(key)
+    }
+
+    /// Records a state change. Use `app:`, `user:` or `temp:` prefixes for
+    /// other scopes (see [`session`](crate::session)).
+    pub fn set_state(&self, key: impl Into<String>, value: impl Into<Value>) {
+        self.lock().state_delta.insert(key.into(), value.into());
+    }
+
+    /// Runs `f` with mutable access to the recorded actions, e.g. to set
+    /// `skip_summarization` or `escalate`.
+    pub fn actions<R>(&self, f: impl FnOnce(&mut EventActions) -> R) -> R {
+        f(&mut self.lock())
+    }
+
+    /// Takes the recorded actions, leaving none.
+    pub(crate) fn take_actions(&self) -> EventActions {
+        std::mem::take(&mut *self.lock())
+    }
+}

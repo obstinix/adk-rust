@@ -1,0 +1,273 @@
+//! [`Runner`]: runs an agent against a session.
+
+use std::fmt;
+use std::sync::Arc;
+
+use async_stream::try_stream;
+use futures::StreamExt;
+
+use crate::agent::{
+    Agent, EventStream, InvocationContext, RunConfig, SessionHandle, validate_agent_tree,
+};
+use crate::platform::Platform;
+use crate::session::{
+    CreateSessionRequest, Event, GetSessionRequest, InMemorySessionService, SessionKey,
+    SessionService,
+};
+use crate::types::{Content, Role};
+use crate::{Error, Result};
+
+/// Runs an agent for one user turn at a time and keeps the session up to
+/// date.
+///
+/// For each call to [`run`](Self::run) the runner loads (or creates) the
+/// session, stores the user's message, runs the root agent, and stores every
+/// complete event the agent produces **before** asking the agent for the
+/// next one. Partial (streaming) events are passed through without being
+/// stored. Every event is also yielded to the caller.
+///
+/// ```
+/// # #[cfg(feature = "testing")]
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::agent::LlmAgent;
+/// use adkit::runner::Runner;
+/// use adkit::testing::MockModel;
+///
+/// let agent = LlmAgent::builder("assistant")
+///     .model(MockModel::new("mock").reply_text("Hello!"))
+///     .build()?;
+/// let runner = Runner::builder("my_app", agent).build()?;
+/// let reply = runner.ask("user-1", "session-1", "Hi").await?;
+/// assert_eq!(reply, "Hello!");
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "testing"))]
+/// # fn main() {}
+/// ```
+///
+/// Do not run two invocations on the same session at the same time.
+#[derive(Clone)]
+pub struct Runner {
+    app_name: String,
+    agent: Arc<dyn Agent>,
+    session_service: Arc<dyn SessionService>,
+    platform: Platform,
+    auto_create_session: bool,
+}
+
+impl fmt::Debug for Runner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Runner")
+            .field("app_name", &self.app_name)
+            .field("agent", &self.agent.name())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Runner {
+    /// A builder for a runner of `agent` in application `app_name`. Uses an
+    /// [`InMemorySessionService`] unless another is set.
+    pub fn builder(app_name: impl Into<String>, agent: impl Agent) -> RunnerBuilder {
+        Self::builder_shared(app_name, Arc::new(agent))
+    }
+
+    /// Like [`builder`](Self::builder) for an agent that is already shared.
+    pub fn builder_shared(app_name: impl Into<String>, agent: Arc<dyn Agent>) -> RunnerBuilder {
+        RunnerBuilder {
+            app_name: app_name.into(),
+            agent,
+            session_service: None,
+            platform: Platform::system(),
+            auto_create_session: true,
+        }
+    }
+
+    /// The session service in use.
+    pub fn session_service(&self) -> &Arc<dyn SessionService> {
+        &self.session_service
+    }
+
+    /// Runs one turn with default settings. See
+    /// [`run_with_config`](Self::run_with_config).
+    pub fn run(
+        &self,
+        user_id: impl Into<String>,
+        session_id: impl Into<String>,
+        message: Content,
+    ) -> EventStream {
+        self.run_with_config(user_id, session_id, message, RunConfig::default())
+    }
+
+    /// Runs one turn: stores `message` as the user's event, runs the root
+    /// agent and yields its events. The message's role is set to user.
+    ///
+    /// If the session does not exist it is created, unless automatic
+    /// creation was turned off, in which case the stream fails with
+    /// [`Error::SessionNotFound`]. Dropping the stream cancels the turn;
+    /// events already yielded stay stored.
+    pub fn run_with_config(
+        &self,
+        user_id: impl Into<String>,
+        session_id: impl Into<String>,
+        message: Content,
+        config: RunConfig,
+    ) -> EventStream {
+        let this = self.clone();
+        let user_id = user_id.into();
+        let session_id = session_id.into();
+        Box::pin(try_stream! {
+            let session = this.load_session(&user_id, &session_id).await?;
+            let handle = SessionHandle::new(session);
+            let invocation_id = format!("e-{}", this.platform.new_id());
+
+            let mut message = message;
+            message.role = Some(Role::User);
+            let user_event = Event::new(&this.platform, &invocation_id, "user").with_content(message.clone());
+            handle.append(this.session_service.as_ref(), user_event).await?;
+
+            let ctx = InvocationContext::new(
+                invocation_id,
+                handle.clone(),
+                this.agent.clone(),
+                Some(message),
+                config,
+                this.platform.clone(),
+            );
+            let mut events = this.agent.run(ctx);
+            while let Some(event) = events.next().await {
+                let event = event?;
+                if event.partial {
+                    yield event;
+                } else {
+                    yield handle.append(this.session_service.as_ref(), event).await?;
+                }
+            }
+        })
+    }
+
+    /// Runs one turn with a text message and returns the text of the last
+    /// final response from an agent.
+    ///
+    /// Fails with [`Error::ModelError`] if that response is a model error
+    /// (for example, a safety block), and with [`Error::InvalidResponse`] if
+    /// no agent produced a final response.
+    pub async fn ask(
+        &self,
+        user_id: impl Into<String>,
+        session_id: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Result<String> {
+        let mut events = self.run(user_id, session_id, Content::user(text));
+        let mut last_final: Option<Event> = None;
+        while let Some(event) = events.next().await {
+            let event = event?;
+            if event.author != "user"
+                && event.is_final_response()
+                && (event.content.is_some() || event.error_code.is_some())
+            {
+                last_final = Some(event);
+            }
+        }
+        let event = last_final
+            .ok_or_else(|| Error::InvalidResponse("no agent produced a final response".into()))?;
+        let text = event.text();
+        if let Some(code) = event.error_code.filter(|c| !c.is_empty()) {
+            return Err(Error::ModelError {
+                code,
+                message: event.error_message,
+            });
+        }
+        Ok(text)
+    }
+
+    async fn load_session(
+        &self,
+        user_id: &str,
+        session_id: &str,
+    ) -> Result<crate::session::Session> {
+        let key = SessionKey::new(&self.app_name, user_id, session_id);
+        if let Some(session) = self
+            .session_service
+            .get_session(GetSessionRequest::new(key.clone()))
+            .await?
+        {
+            return Ok(session);
+        }
+        if !self.auto_create_session {
+            return Err(Error::SessionNotFound {
+                app_name: key.app_name,
+                user_id: key.user_id,
+                session_id: key.session_id,
+            });
+        }
+        self.session_service
+            .create_session(
+                CreateSessionRequest::new(&self.app_name, user_id).with_session_id(session_id),
+            )
+            .await
+    }
+}
+
+/// Builds a [`Runner`].
+#[must_use]
+pub struct RunnerBuilder {
+    app_name: String,
+    agent: Arc<dyn Agent>,
+    session_service: Option<Arc<dyn SessionService>>,
+    platform: Platform,
+    auto_create_session: bool,
+}
+
+impl fmt::Debug for RunnerBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunnerBuilder")
+            .field("app_name", &self.app_name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RunnerBuilder {
+    /// Stores sessions in `service`.
+    pub fn session_service(self, service: impl SessionService) -> Self {
+        self.shared_session_service(Arc::new(service))
+    }
+
+    /// Stores sessions in a shared `service`.
+    pub fn shared_session_service(mut self, service: Arc<dyn SessionService>) -> Self {
+        self.session_service = Some(service);
+        self
+    }
+
+    /// Takes invocation ids, event ids and timestamps from `platform`.
+    pub fn platform(mut self, platform: Platform) -> Self {
+        self.platform = platform;
+        self
+    }
+
+    /// Whether [`Runner::run`] creates missing sessions (default: yes).
+    pub fn auto_create_session(mut self, enabled: bool) -> Self {
+        self.auto_create_session = enabled;
+        self
+    }
+
+    /// Builds the runner. Fails if `app_name` is empty or two agents in the
+    /// tree share a name.
+    pub fn build(self) -> Result<Runner> {
+        if self.app_name.trim().is_empty() {
+            return Err(Error::InvalidArgument("app_name must not be empty".into()));
+        }
+        validate_agent_tree(self.agent.as_ref())?;
+        let platform = self.platform;
+        let session_service = self
+            .session_service
+            .unwrap_or_else(|| Arc::new(InMemorySessionService::with_platform(platform.clone())));
+        Ok(Runner {
+            app_name: self.app_name,
+            agent: self.agent,
+            session_service,
+            platform,
+            auto_create_session: self.auto_create_session,
+        })
+    }
+}

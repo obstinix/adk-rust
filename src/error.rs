@@ -65,4 +65,33 @@ pub enum Error {
     /// A provider returned data `adkit` could not interpret.
     #[error("invalid response: {0}")]
     InvalidResponse(String),
+
+    /// The model answered with an error instead of content (for example, a
+    /// safety block). Returned by convenience APIs such as
+    /// [`Runner::ask`](crate::runner::Runner::ask); the event stream reports
+    /// these as events with `error_code` set.
+    #[error("model returned an error: {code}{}", message.as_deref().map(|m| format!(": {m}")).unwrap_or_default())]
+    ModelError {
+        /// Provider error code, e.g. `"SAFETY"`.
+        code: String,
+        /// Provider error message, if any.
+        message: Option<String>,
+    },
+
+    /// A configured limit was reached (for example, the number of model calls
+    /// in one invocation).
+    #[error("limit exceeded: {0}")]
+    LimitExceeded(String),
+
+    /// An error raised by application code: a tool, callback or custom agent.
+    #[error(transparent)]
+    Other(Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl Error {
+    /// Wraps an application error. Accepts any error type, or a message:
+    /// `Error::other("quota reached")`.
+    pub fn other(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Error::Other(error.into())
+    }
 }

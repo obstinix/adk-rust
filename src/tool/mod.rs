@@ -1,0 +1,75 @@
+//! Tools: functions an LLM agent lets the model call.
+//!
+//! Most tools are built with [`FunctionTool`] from a typed async closure.
+//! Implement [`Tool`] directly for full control over the declaration.
+//!
+//! When a tool returns `Err`, the error text is sent back to the model as the
+//! function response `{"error": "..."}` so it can recover (for example, by
+//! retrying with different arguments); the run continues. A result that is
+//! not a JSON object is wrapped as `{"result": value}`.
+
+mod function;
+
+use futures::future::BoxFuture;
+use serde_json::Value;
+
+pub use crate::agent::{CallbackContext, ToolContext};
+pub use function::FunctionTool;
+
+use crate::Result;
+use crate::model::FunctionDeclaration;
+use crate::types::JsonObject;
+
+/// A function the model can call.
+///
+/// The trait is object safe; agents hold tools as `Arc<dyn Tool>`.
+pub trait Tool: Send + Sync + 'static {
+    /// The name the model uses to call the tool.
+    fn name(&self) -> &str;
+
+    /// The declaration sent to the model: name, description and argument
+    /// schema.
+    fn declaration(&self) -> FunctionDeclaration;
+
+    /// Runs the tool with the model's arguments.
+    fn run(&self, ctx: ToolContext, args: JsonObject) -> BoxFuture<'_, Result<Value>>;
+}
+
+/// Checks that `name` is usable as a function name: 1–64 characters from
+/// `a-z A-Z 0-9 _ -`, starting with a letter or underscore.
+pub(crate) fn validate_function_name(name: &str) -> Result<()> {
+    let mut chars = name.chars();
+    let valid = name.len() <= 64
+        && chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if valid {
+        Ok(())
+    } else {
+        Err(crate::Error::InvalidArgument(format!(
+            "invalid tool name {name:?}: use 1-64 characters from a-z, A-Z, 0-9, '_' and '-', starting with a letter or '_'"
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn function_names() {
+        for ok in ["a", "get_weather", "_x", "A-1", &"a".repeat(64)] {
+            assert!(validate_function_name(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "1a", "-a", "a b", "a.b", "é", &"a".repeat(65)] {
+            assert!(validate_function_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn tool_is_object_safe() {
+        fn takes(_: &dyn Tool) {}
+        let _ = takes;
+    }
+}

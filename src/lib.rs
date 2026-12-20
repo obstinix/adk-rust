@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (milestone M2).** This version provides the
+//! **Status: pre-release (milestone M3).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -16,9 +16,15 @@
 //!   streaming aggregation and, with the default `gemini` feature, a Gemini
 //!   client.
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
+//! - [`tool`]: the [`Tool`](tool::Tool) trait and typed
+//!   [`FunctionTool`](tool::FunctionTool)s.
+//! - [`agent`]: the [`Agent`](agent::Agent) trait and
+//!   [`LlmAgent`](agent::LlmAgent), with instructions, tools and callbacks.
+//! - [`runner`]: the [`Runner`](runner::Runner), which runs an agent for a
+//!   user turn and stores its events.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Tools, agents and the runner arrive in later milestones.
+//! Workflow agents and multi-agent delegation arrive in later milestones.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -41,27 +47,36 @@
 //! # }
 //! ```
 
+pub mod agent;
 pub mod error;
 pub mod model;
 pub mod platform;
+pub mod runner;
 pub mod session;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod tool;
 pub mod types;
 
 pub use error::{Error, Result};
 
 /// The most commonly used items.
 pub mod prelude {
+    pub use crate::agent::{
+        Agent, BeforeModel, BeforeTool, CallbackContext, InvocationContext, LlmAgent, RunConfig,
+        StreamingMode, ToolCall, ToolContext,
+    };
     pub use crate::error::{Error, Result};
     #[cfg(feature = "gemini")]
     pub use crate::model::Gemini;
     pub use crate::model::{FunctionDeclaration, GenerateConfig, LlmRequest, LlmResponse, Model};
     pub use crate::platform::{Platform, Timestamp};
+    pub use crate::runner::Runner;
     pub use crate::session::{
         CreateSessionRequest, Event, EventActions, GetSessionRequest, InMemorySessionService,
         ListSessionsRequest, Session, SessionKey, SessionService,
     };
+    pub use crate::tool::{FunctionTool, Tool};
     pub use crate::types::{Content, FunctionCall, FunctionResponse, Part, PartData, Role};
 }
 

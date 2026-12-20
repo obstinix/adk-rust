@@ -1,0 +1,185 @@
+//! Agents: the [`Agent`] trait and [`LlmAgent`].
+//!
+//! An agent produces a stream of [`Event`]s. The
+//! [`Runner`](crate::runner::Runner) drives that stream and stores each
+//! complete event in the session before polling for the next one, so an agent
+//! always sees its earlier events (for example, tool results) in history.
+//! Run agents through a runner rather than calling [`Agent::run`] directly.
+
+mod context;
+mod llm;
+
+use std::future::Future;
+use std::sync::Arc;
+
+use async_stream::try_stream;
+use futures::StreamExt;
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+
+pub(crate) use context::SessionHandle;
+pub use context::{CallbackContext, InvocationContext, RunConfig, StreamingMode, ToolContext};
+pub use llm::{BeforeModel, BeforeTool, IncludeContents, LlmAgent, LlmAgentBuilder, ToolCall};
+
+use crate::session::Event;
+use crate::types::Content;
+use crate::{Error, Result};
+
+/// The stream of events an agent produces. Dropping it cancels the agent.
+pub type EventStream = BoxStream<'static, Result<Event>>;
+
+/// Something that takes part in a conversation by producing events.
+///
+/// The trait is object safe; agents are held as `Arc<dyn Agent>`.
+pub trait Agent: Send + Sync + 'static {
+    /// Unique name within the agent tree.
+    fn name(&self) -> &str;
+
+    /// What the agent does. Other agents read this when delegating.
+    fn description(&self) -> &str {
+        ""
+    }
+
+    /// Child agents.
+    fn sub_agents(&self) -> &[Arc<dyn Agent>] {
+        &[]
+    }
+
+    /// Runs the agent. Events without an author are attributed to the agent.
+    fn run(&self, ctx: InvocationContext) -> EventStream;
+}
+
+/// A before/after-agent callback: returning content ends the agent with that
+/// content as its reply.
+pub(crate) type AgentCallback =
+    Arc<dyn Fn(CallbackContext) -> BoxFuture<'static, Result<Option<Content>>> + Send + Sync>;
+
+pub(crate) fn agent_callback<F, Fut>(f: F) -> AgentCallback
+where
+    F: Fn(CallbackContext) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Option<Content>>> + Send + 'static,
+{
+    Arc::new(move |ctx| Box::pin(f(ctx)))
+}
+
+/// Wraps an agent body with before/after-agent callbacks, as ADK's base agent
+/// does:
+///
+/// - Before callbacks run in order. The first that returns content produces
+///   the agent's only event and ends the invocation; the body does not run.
+///   State changes made by callbacks that return nothing are emitted as an
+///   event without content.
+/// - After callbacks run when the body finishes, unless the invocation was
+///   ended. Content they return is emitted as a final event.
+pub(crate) fn with_agent_callbacks<B>(
+    ctx: InvocationContext,
+    before: Vec<AgentCallback>,
+    after: Vec<AgentCallback>,
+    body: B,
+) -> EventStream
+where
+    B: FnOnce(InvocationContext) -> EventStream + Send + 'static,
+{
+    Box::pin(try_stream! {
+        for cb in &before {
+            let cb_ctx = CallbackContext::new(ctx.clone(), None);
+            let reply = cb(cb_ctx.clone()).await?;
+            let actions = cb_ctx.take_actions();
+            if let Some(content) = reply {
+                let mut event = ctx.new_event().with_content(content);
+                event.actions = actions;
+                ctx.end_invocation();
+                yield event;
+                return;
+            }
+            if !actions.is_empty() {
+                let mut event = ctx.new_event();
+                event.actions = actions;
+                yield event;
+            }
+        }
+
+        let mut events = body(ctx.clone());
+        while let Some(event) = events.next().await {
+            let mut event = event?;
+            if event.author.is_empty() {
+                event.author = ctx.agent_name().to_owned();
+            }
+            yield event;
+        }
+
+        if ctx.is_ended() {
+            return;
+        }
+        for cb in &after {
+            let cb_ctx = CallbackContext::new(ctx.clone(), None);
+            let reply = cb(cb_ctx.clone()).await?;
+            let actions = cb_ctx.take_actions();
+            if reply.is_some() || !actions.is_empty() {
+                let mut event = ctx.new_event();
+                event.content = reply;
+                event.actions = actions;
+                yield event;
+            }
+        }
+    })
+}
+
+/// Checks that `name` is a valid agent name: an identifier
+/// (`[A-Za-z_][A-Za-z0-9_]*`) other than `user`.
+pub(crate) fn validate_agent_name(name: &str) -> Result<()> {
+    let mut chars = name.chars();
+    let ident = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !ident {
+        return Err(Error::InvalidArgument(format!(
+            "invalid agent name {name:?}: use letters, digits and '_', not starting with a digit"
+        )));
+    }
+    if name == "user" {
+        return Err(Error::InvalidArgument(
+            "agent name \"user\" is reserved".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Checks that every agent in the tree rooted at `root` has a distinct name.
+pub(crate) fn validate_agent_tree(root: &dyn Agent) -> Result<()> {
+    fn walk<'a>(agent: &'a dyn Agent, seen: &mut std::collections::HashSet<&'a str>) -> Result<()> {
+        if !seen.insert(agent.name()) {
+            return Err(Error::InvalidArgument(format!(
+                "agent name {:?} is used more than once in the agent tree",
+                agent.name()
+            )));
+        }
+        for child in agent.sub_agents() {
+            walk(child.as_ref(), seen)?;
+        }
+        Ok(())
+    }
+    walk(root, &mut std::collections::HashSet::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_names() {
+        for ok in ["a", "assistant", "_x", "Agent_2"] {
+            assert!(validate_agent_name(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "user", "2a", "a-b", "a b", "é"] {
+            assert!(validate_agent_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn agent_is_object_safe() {
+        fn takes(_: &dyn Agent) {}
+        let _ = takes;
+    }
+}
