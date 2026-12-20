@@ -15,7 +15,7 @@ translated from Python.
 
 ## Status
 
-**v0.1.0 + M5 (milestone 5 of 12).** Not on crates.io yet. The API may still
+**v0.1.0 + M6 (milestone 6 of 12).** Not on crates.io yet. The API may still
 change before 1.0.
 
 | Milestone | Scope | State |
@@ -25,8 +25,9 @@ change before 1.0.
 | M2 | Model trait and Gemini client | done |
 | M3 | LLM agent, function tools, runner | done |
 | M4 | Sequential and custom agents → v0.1.0 | done |
-| M5 | Parallel and loop agents, delegation between agents | **done** |
-| M6 | Streaming polish, plugins, cancellation hooks, tracing | next |
+| M5 | Parallel and loop agents, delegation between agents | done |
+| M6 | Plugins, tracing spans, cancellation signal, streaming parity | **done** |
+| M7 | Memory and artifacts | next |
 
 ## What works today
 
@@ -44,10 +45,17 @@ change before 1.0.
 - **Tools:** `FunctionTool` from a typed async closure; the argument schema
   is derived with `schemars`. Several calls in one model turn run
   concurrently. Tool errors are reported back to the model.
+- **Plugins:** runner-wide hooks (user message, run, every event, agent,
+  model call, tool call, errors) that run before agent callbacks, with
+  ADK's first-answer-wins semantics.
+- **Observability:** `tracing` spans named after the OpenTelemetry GenAI
+  conventions (`invoke_agent`, `chat`, `execute_tool`) with token usage;
+  prompts and arguments are never recorded.
 - **Runner:** runs an agent for one user turn, stores every complete event
   before the agent continues, creates sessions on demand, and offers `ask()`
   for the common text-in, text-out case. Dropping the event stream cancels
-  the turn, including running tools.
+  the turn, including running tools; `ctx.done()` lets background work
+  notice.
 - **Models:** the `Model` trait and a Gemini Developer API client (`gemini`
   feature, on by default) with function calling and SSE streaming.
 - **Sessions:** `Event`/`EventActions`, scoped state (`app:`, `user:`,
@@ -97,8 +105,8 @@ and [`custom_agent`](examples/custom_agent.rs), which runs offline:
 cargo run --example custom_agent
 ```
 
-Not yet: plugins, memory, artifacts, MCP, other model providers, and ADK
-2.0 graph workflows.
+Not yet: memory, artifacts, MCP, tool confirmation (human approval),
+other model providers, and ADK 2.0 graph workflows.
 
 ## Cargo features
 

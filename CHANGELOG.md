@@ -8,6 +8,18 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Added
 
+- `plugin::Plugin`: runner-wide hooks registered with
+  `RunnerBuilder::plugin`: `on_user_message`, `before_run`, `on_event`,
+  `after_run`, `before_agent`, `after_agent`, `before_model`,
+  `after_model`, `on_model_error`, `before_tool`, `after_tool`,
+  `on_tool_error`. Plugins run before agent callbacks; the first plugin to
+  answer wins and skips the rest. They also apply inside `AgentTool` runs.
+- `telemetry`: `tracing` spans `invocation`, `invoke_agent {agent}`,
+  `chat {model}` (with token usage) and `execute_tool {tool}`, following
+  the OpenTelemetry GenAI conventions.
+- `InvocationContext::done` and `is_done`: a signal that fires when the
+  invocation finishes, fails or its stream is dropped.
+
 - `agent::ParallelAgent`: runs sub-agents concurrently on branches
   `parent.child`, isolating their history; a failure or an escalation by a
   direct sub-agent cancels the other branches.
@@ -30,6 +42,9 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ### Changed
 
+- Several before-agent (or after-agent) callbacks: the first that returns
+  content now wins and the rest are skipped, as in ADK; state changes made
+  by the callbacks are emitted together in one event.
 - `RunConfig::max_llm_calls` now counts model calls across the whole
   invocation (all agents, all loop passes), as ADK does, instead of per
   agent run.
