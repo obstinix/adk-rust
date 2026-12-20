@@ -9,6 +9,8 @@
 > **Finding during M2:** ADK Go sends function parameters to Gemini as `parametersJsonSchema` (standard JSON Schema), not the OpenAPI-subset `parameters` field. adkit does the same, so the schemars-to-Gemini schema adapter planned in sections 6.1 and 11 is not needed; `schemars` moves to M3 with function tools. Streamed function-call arguments (`partialArgs`) are not yet handled.
 >
 > **Decisions made during M3:** (1) a tool's `Err` is sent to the model as `{"error": ...}` and the run continues (ADK Go behavior), while a callback's `Err` fails the run; (2) after-model callbacks run on complete responses only, not on streaming fragments; (3) a before-agent callback that returns content ends the whole invocation, as in ADK Go and Python; (4) instruction placeholders render non-string state values as JSON (`true`, not Python's `True`); (5) long-running tools and `transfer_to_agent` handling are deferred to M5.
+>
+> **Decisions made during M5:** (1) `transfer_to_agent` follows ADK Python's target rules (sub-agents always; parent and peers only when the parent is an LLM agent) and its turn-routing rules, minus resuming long-running function calls, which waits for long-running tool support; (2) the "transfer to your parent" sentence is added only when the parent is actually a target; (3) a `ParallelAgent` stops all branches when a direct sub-agent escalates, as in ADK Python 2.17; (4) `AgentTool` passes the caller's `temp:` state to the nested run and copies the nested run's state changes back; (5) the model-call limit now counts per invocation.
 
 **Labels used throughout**
 

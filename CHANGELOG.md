@@ -6,6 +6,34 @@ follows [Semantic Versioning](https://semver.org/) once published.
 
 ## [Unreleased]
 
+### Added
+
+- `agent::ParallelAgent`: runs sub-agents concurrently on branches
+  `parent.child`, isolating their history; a failure or an escalation by a
+  direct sub-agent cancels the other branches.
+- `agent::LoopAgent`: repeats its sub-agents until a sub-agent escalates,
+  `max_iterations` passes, a failure, or the end of the invocation.
+- `tool::ExitLoopTool`: lets a model end a loop (sets `escalate` and
+  `skip_summarization`).
+- LLM-driven transfer: `LlmAgentBuilder::sub_agent`,
+  `disallow_transfer_to_parent`, `disallow_transfer_to_peers`. Agents with
+  targets get a `transfer_to_agent` tool (agent names as an enum) and ADK's
+  transfer instructions; the target takes over the rest of the turn.
+  `Agent::transfer_policy` and `TransferPolicy` describe which agents can
+  transfer.
+- The runner sends each new turn to the agent that last held the
+  conversation, if it and its ancestors can transfer upwards; otherwise to
+  the root.
+- `tool::AgentTool`: calls an agent like a function in a temporary session
+  seeded with the caller's state; its state changes are copied back.
+- `InvocationContext::root_agent` and `find_agent`.
+
+### Changed
+
+- `RunConfig::max_llm_calls` now counts model calls across the whole
+  invocation (all agents, all loop passes), as ADK does, instead of per
+  agent run.
+
 ## [0.1.0] - 2026-12-20
 
 First usable version: the ADK core (Tier 1). Not yet published to crates.io.
