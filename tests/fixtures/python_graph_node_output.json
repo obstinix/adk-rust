@@ -1,0 +1,23 @@
+{
+  "actions": {
+    "artifactDelta": {},
+    "requestedAuthConfigs": {},
+    "requestedToolConfirmations": {},
+    "route": [
+      "large",
+      7,
+      true
+    ],
+    "stateDelta": {}
+  },
+  "author": "expenses",
+  "id": "3c1d7e00-0000-4000-8000-000000000002",
+  "invocationId": "e-8d1f0b6a",
+  "nodeInfo": {
+    "path": "expenses/check"
+  },
+  "output": {
+    "amount": 250
+  },
+  "timestamp": 1766230002.25
+}

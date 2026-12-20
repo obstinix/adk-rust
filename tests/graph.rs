@@ -558,6 +558,28 @@ impl adkit::graph::Node for Emits {
     }
 }
 
+#[tokio::test]
+async fn routes_in_adk_python_form_are_followed() {
+    let mut choose = blank().with_output("x");
+    choose.actions.route = Some(json!(["urgent"]));
+    let wf = Workflow::builder("wf")
+        .node(Emits("pick", vec![choose]))
+        .node(leaf("urgent"))
+        .node(leaf("normal"))
+        .edge(START, "pick")
+        .route("pick", "urgent", "urgent")
+        .default_route("pick", "normal")
+        .build()
+        .unwrap();
+    let events = say(&runner(wf), "").await.unwrap();
+    let ran: Vec<String> = events
+        .iter()
+        .map(Event::text)
+        .filter(|t| !t.is_empty())
+        .collect();
+    assert_eq!(ran, ["urgent"]);
+}
+
 fn blank() -> Event {
     Event::new(&Platform::system(), "", "")
 }

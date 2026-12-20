@@ -209,6 +209,27 @@ impl Event {
         self
     }
 
+    /// The route values the event chooses: [`Event::routes`] followed by
+    /// those in [`EventActions::route`] (ADK Python's form), with numbers
+    /// and booleans as text (`7`, `true`).
+    pub fn route_values(&self) -> Vec<String> {
+        fn text(v: &Value) -> Option<String> {
+            match v {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                Value::Bool(b) => Some(b.to_string()),
+                _ => None,
+            }
+        }
+        let mut values = self.routes.clone();
+        match &self.actions.route {
+            Some(Value::Array(items)) => values.extend(items.iter().filter_map(text)),
+            Some(other) => values.extend(text(other)),
+            None => {}
+        }
+        values
+    }
+
     /// Records a state change to be applied when the event is appended.
     pub fn with_state(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.actions.state_delta.insert(key.into(), value.into());
@@ -295,6 +316,12 @@ pub struct EventActions {
     /// [`compaction`](crate::compaction)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction: Option<EventCompaction>,
+    /// A graph workflow node's route choice as ADK Python records it: a
+    /// string, number or boolean, or a list of them. adkit writes route
+    /// choices to [`Event::routes`], as ADK Go does, and reads both; see
+    /// [`Event::route_values`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Value>,
 }
 
 /// A summary that stands in for the events between two timestamps when the

@@ -1,34 +1,43 @@
 {
+  "actions": {
+    "artifactDelta": {
+      "report.txt": 2
+    },
+    "escalate": false,
+    "requestedAuthConfigs": {},
+    "requestedToolConfirmations": {},
+    "skipSummarization": true,
+    "stateDelta": {
+      "app:requests": 12,
+      "last_city": "Paris",
+      "user:units": "metric"
+    },
+    "transferToAgent": "summarizer"
+  },
+  "author": "weather_agent",
+  "branch": "root.weather_agent",
   "content": {
     "parts": [
       {
         "functionResponse": {
           "id": "adk-6f1c2a",
           "name": "get_weather",
-          "response": { "temp_c": 21, "conditions": "sunny" }
+          "response": {
+            "conditions": "sunny",
+            "temp_c": 21
+          }
         }
       }
     ],
     "role": "user"
   },
-  "invocationId": "e-8d1f0b6a",
-  "author": "weather_agent",
-  "actions": {
-    "skipSummarization": true,
-    "stateDelta": {
-      "last_city": "Paris",
-      "user:units": "metric",
-      "app:requests": 12
-    },
-    "artifactDelta": { "report.txt": 2 },
-    "transferToAgent": "summarizer",
-    "escalate": false,
-    "requestedAuthConfigs": {},
-    "requestedToolConfirmations": {}
-  },
-  "longRunningToolIds": ["adk-6f1c2a"],
-  "branch": "root.weather_agent",
-  "nodeInfo": { "path": "" },
   "id": "7a9e1d2c-0000-4000-8000-000000000001",
+  "invocationId": "e-8d1f0b6a",
+  "longRunningToolIds": [
+    "adk-6f1c2a"
+  ],
+  "nodeInfo": {
+    "path": ""
+  },
   "timestamp": 1766230001.5
 }

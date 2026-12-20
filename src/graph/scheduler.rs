@@ -374,12 +374,13 @@ impl Run {
                     live.output = Some(output.clone());
                 }
             }
-            if !event.routes.is_empty() {
+            let routes = event.route_values();
+            if !routes.is_empty() {
                 if live.routes.is_some() {
                     live.broken
                         .get_or_insert_with(|| "produced more than one routing event".into());
                 } else {
-                    live.routes = Some(event.routes.clone());
+                    live.routes = Some(routes);
                 }
             }
             live.interrupts

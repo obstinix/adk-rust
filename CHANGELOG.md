@@ -39,7 +39,9 @@ Agents and workflows:
   `FnNode`, `NodeOutput` and `AgentNode`. `NodeContext::request_input`
   pauses the workflow, which saves its progress in session state and
   resumes from the user's reply. `Event::output`, `routes` and `node_info`
-  (`NodeInfo`) with ADK's JSON names. Example `graph_approval`.
+  (`NodeInfo`) with ADK's JSON names; `EventActions::route` and
+  `Event::route_values` read route choices as ADK Python writes them.
+  Example `graph_approval`.
 
 Models and tools:
 

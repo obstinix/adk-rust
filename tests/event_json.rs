@@ -110,10 +110,26 @@ fn reads_tool_response_with_actions() {
 }
 
 #[test]
+fn reads_graph_node_events_written_by_adk_python() {
+    let raw = fixture("python_graph_node_output.json");
+    let event: Event = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(event.output, Some(json!({"amount": 250})));
+    assert_eq!(event.node_info.as_ref().unwrap().path, "expenses/check");
+    // ADK Python records route choices in `actions.route`; ADK Go and adkit
+    // in `routes`. Both are read, and Python's survives a round trip.
+    assert!(event.routes.is_empty());
+    assert_eq!(event.route_values(), ["large", "7", "true"]);
+    let written = serde_json::to_value(&event).unwrap();
+    assert_eq!(written["actions"]["route"], raw["actions"]["route"]);
+    assert_eq!(written["nodeInfo"], raw["nodeInfo"]);
+}
+
+#[test]
 fn round_trip_is_stable() {
     for name in [
         "python_model_function_call.json",
         "python_tool_response_with_state.json",
+        "python_graph_node_output.json",
     ] {
         let event: Event = serde_json::from_value(fixture(name)).unwrap();
         let once = serde_json::to_value(&event).unwrap();
