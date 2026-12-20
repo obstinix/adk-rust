@@ -1,0 +1,51 @@
+# Gemini
+
+<div class="requires" markdown><span>Feature `gemini` (default)</span><span>Vertex AI: feature `vertex`, Rust 1.93</span></div>
+
+`Gemini` calls Gemini models through the Gemini Developer API with an API
+key, or through Vertex AI with Google credentials. It speaks the REST API
+directly, with server-sent events for streaming.
+
+## Gemini API
+
+```rust
+--8<-- "tests/snippets/models.rs:gemini"
+```
+
+Get a key from [Google AI Studio](https://aistudio.google.com/apikey). The
+key is sent in the `x-goog-api-key` header, never in the URL, and is
+redacted from `Debug` output.
+
+## Vertex AI
+
+```toml
+adkit = { version = "0.2", features = ["vertex"] }
+```
+
+```rust
+--8<-- "tests/snippets/models.rs:vertex"
+```
+
+`vertex_from_env` uses [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials):
+`gcloud auth application-default login` on a workstation, a service account
+key in `GOOGLE_APPLICATION_CREDENTIALS`, or the metadata server on Google
+Cloud. To supply tokens another way, use `Gemini::builder(model).vertex(project, location).access_token_source(source)`.
+
+## Builder options
+
+| Method | Purpose |
+|---|---|
+| `api_key(key)` | The Gemini API key. |
+| `vertex(project, location)` | Use Vertex AI instead of the Gemini API. |
+| `access_token_source(source)` | Where Vertex AI tokens come from. |
+| `base_url(url)`, `api_version(v)` | Another endpoint or API version. |
+| `timeout(d)` | A timeout for each whole request, including a stream. |
+| `http_client(client)` | A preconfigured `reqwest` client. |
+
+## Notes
+
+- Function declarations are sent as `parametersJsonSchema`, as ADK Go does.
+- Thought parts are returned when `thinking_config.include_thoughts` is set.
+
+Not supported yet: retries, context caching, and streamed function-call
+arguments.

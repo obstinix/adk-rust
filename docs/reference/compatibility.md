@@ -1,0 +1,167 @@
+# ADK compatibility
+
+adkit is an independent Rust implementation of the architecture of Google's
+Agent Development Kit. It is modeled on ADK Python 2.17 and ADK Go 2.11, and
+tested against ADK Python. It is not an official ADK SDK and is not
+affiliated with or endorsed by Google.
+
+This page lists how each part of adkit relates to ADK, where behavior
+differs, and what is missing.
+
+## Alignment by area
+
+**Same** means ADK's behavior, so ADK's documentation applies. **Adapted**
+means the same behavior with a Rust-shaped API. **Partial** means the core
+works and named parts are missing. **Extension** means adkit adds something
+ADK does not specify.
+
+| Area | Status | Notes |
+|---|---|---|
+| Event model, runner loop, persist-before-continue | Same | |
+| State scopes (`app:`, `user:`, session, `temp:`) | Same | |
+| Event and session JSON | Same | ADK Python's camelCase and float timestamps; tested both ways |
+| `LlmAgent`: instructions, `{key}` placeholders, `output_key`, structured output | Same | non-string values render as JSON (`true`, not `True`) |
+| Callbacks and plugins, first-answer-wins order | Same | |
+| `SequentialAgent`, `ParallelAgent`, `LoopAgent` | Same | |
+| Transfer rules, `AgentTool` | Same | `AgentTool` forwards memory but not artifacts |
+| Graph workflows: routing, joins, retries, timeouts | Same | routing as in ADK Go; route choices written in both ADK forms |
+| Graph agent nodes | Same | single turn on the node's input |
+| Graph human input | Partial | see [differences](#graph-workflows) |
+| Artifacts, memory | Same | in-memory memory search without mixed-script splitting |
+| Compaction | Partial | sliding window only |
+| Gemini, Vertex AI | Adapted | REST client written for adkit |
+| OpenAI-compatible, Claude | Extension | ADK Python reaches these through LiteLLM |
+| MCP tools | Partial | tools only |
+| A2A | Partial | no push notifications |
+| Evaluation | Partial | the two deterministic metrics |
+| Tracing | Adapted | `tracing` spans named after the GenAI conventions |
+| Builders, streams, `Result`, Cargo features | Adapted | the Rust shape of ADK's API |
+| Dropping a stream cancels the turn; no spawned tasks | Extension | |
+| Long-running tools, tool confirmation | Missing | |
+| Live (bidirectional audio) streaming | Missing | |
+| Code executors, Google Search grounding | Missing | |
+| Nested workflows as graph nodes, dynamic nodes | Missing | |
+
+## Data formats
+
+- **Events and sessions** use ADK's camelCase JSON. Test fixtures are written
+  by ADK Python itself. Timestamps are float seconds, as in ADK Python (ADK
+  Go writes RFC 3339 strings, ADK TypeScript milliseconds).
+- **Graph route choices** are written in both ADK forms, `routes` (ADK Go)
+  and `actions.route` (ADK Python), and either is read.
+- **Eval sets and eval configs** use ADK Python's files (`*.evalset.json`,
+  `eval_config.json`), in snake_case or camelCase.
+- **A2A** messages carry ADK's metadata (`adk_type` on data parts,
+  `adk_author`, `adk_invocation_id`, ...).
+
+## Behavior
+
+### LLM agents and tools
+
+- A tool's error is sent to the model as `{"error": ...}` and the run
+  continues, as in ADK Go; a callback's error fails the run.
+- After-model callbacks see complete responses only, not streaming fragments.
+- A before-agent callback that returns content ends the invocation.
+- Function declarations go to Gemini as `parametersJsonSchema`, as in ADK Go.
+- `RunConfig::max_llm_calls` counts model calls across the whole invocation.
+
+### Multi-agent
+
+- `transfer_to_agent` follows ADK Python's target rules: sub-agents always,
+  parent and peers only under an LLM parent.
+- A `ParallelAgent` stops every branch when a direct sub-agent escalates.
+- `AgentTool` gives the nested run the caller's state, `temp:` included, and
+  copies its state changes back.
+
+### Sessions and storage
+
+- SQL sessions store state one row per key, so concurrent writers to shared
+  `app:` and `user:` state never lose each other's changes.
+- Every session backend passes the same conformance suite.
+
+### Compaction
+
+- Ports ADK Python's sliding window, summary-application rules and
+  summarizer prompt.
+- Leaves out the token-threshold trigger, the "worth compacting" check and
+  long-running-call recovery.
+
+### Graph workflows
+
+- Plain edges always fire, routed edges on a matching route value, the
+  default edge when no routed edge matched. An unmatched path stops
+  silently; more than one terminal output is an error.
+- A busy node's next activation waits for the current one.
+- Agent nodes run a single turn, as in ADK: the agent sees the node's input
+  and its own activation, not the session history, and the input is not
+  stored.
+- **Differences.** A paused run is saved as JSON in session state, so every
+  session backend supports it without changes; ADK Python and ADK Go rebuild
+  it from the event history instead, so a run paused by adkit can only be
+  resumed by adkit. A node resumes once all of its open requests are
+  answered. A lone open request also accepts a plain text reply (an
+  extension). An agent node reports its output on a separate event without
+  content.
+
+### A2A
+
+- The server keeps one session per A2A context, sends each complete event as
+  an artifact and streaming fragments as chunks marked `adk_partial`. A task
+  with an open long-running call ends `input-required`.
+- `RemoteA2aAgent` sends what happened since its last reply and continues
+  `input-required` tasks. It reads responses as ADK Python does: only
+  artifacts from a non-streaming task, and the status text of an unfinished
+  task as a thought.
+
+### Evaluation
+
+- `tool_trajectory_avg_score` and `response_match_score`, with ADK's
+  defaults.
+- ROUGE-1 ports ADK's tokenizer and NLTK's Porter stemmer, and matches
+  Python's scores on 3,376 stems and 16 sentence pairs, including Chinese,
+  Japanese, Thai and Hindi.
+
+## Not supported yet
+
+- **Agents and tools:** long-running tools; tool confirmation; streamed
+  function-call arguments; live audio streaming; code executors; ADK's
+  Google-service tools.
+- **Graph workflows:** nested workflows as nodes, dynamic nodes, node input
+  and output schemas.
+- **Models:** retries in the Gemini and OpenAI-compatible clients; context
+  caching.
+- **MCP:** resources, prompts, sampling, elicitation, OAuth sign-in.
+- **Evaluation:** LLM-judged and rubric metrics, user simulation, repeated
+  runs.
+- **A2A:** push notifications and authentication helpers.
+
+## How compatibility is checked
+
+- Event fixtures are generated by ADK Python and read by adkit's tests.
+- Sessions, events and eval sets written by adkit are loaded by ADK Python's
+  own `Session` and `EvalSet` models in CI.
+- A2A runs against ADK Python in both directions in CI.
+- ROUGE scores are compared with Python's `rouge-score` and NLTK.
+- The session conformance suite runs against in-memory, SQLite and
+  PostgreSQL backends.
+
+## Design
+
+The extension points are object-safe traits whose methods return boxed
+futures and streams, so they can be held as `Arc<dyn Trait>`:
+
+| Trait | Implemented by |
+|---|---|
+| `Agent` | `LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, `FnAgent`, `graph::Workflow`, `a2a::RemoteA2aAgent` |
+| `Model` | `Gemini`, `OpenAi`, `Claude`, `MockModel` |
+| `Tool`, `Toolset` | `FunctionTool`, `AgentTool`, `ExitLoopTool`, artifact and memory tools, `McpToolset` |
+| `SessionService` | `InMemorySessionService`, `SqlSessionService` |
+| `ArtifactService`, `MemoryService` | in-memory services, `FileArtifactService` |
+| `Plugin` | application plugins |
+| `graph::Node` | `FnNode`, `AgentNode`, application nodes |
+| `Clock`, `IdGenerator` | system clock and UUIDs; `ManualClock` and `SequentialIds` for tests |
+
+Protocol SDKs and infrastructure are reused: `tokio`, `reqwest`, `serde`,
+`schemars`, `tracing`, `rmcp`, `a2a-rs`, `sqlx`, OpenTelemetry. Other agent
+frameworks are not: their message and tool types would conflict with ADK's
+`Content` and `Event`.

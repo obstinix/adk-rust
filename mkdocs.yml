@@ -1,0 +1,163 @@
+# The documentation site: https://obstinix.github.io/adk-rust/
+# Build: pip install -r docs/requirements.txt && mkdocs build --strict
+# The API reference (rustdoc) is added under /api/ by .github/workflows/pages.yml.
+
+site_name: adkit
+site_description: >-
+  adkit is a community Rust implementation of the architecture of Google's
+  Agent Development Kit (ADK): agents, tools, workflows, graph workflows,
+  sessions, MCP, A2A and evaluation, in one crate.
+site_url: https://obstinix.github.io/adk-rust/
+repo_url: https://github.com/obstinix/adk-rust
+repo_name: obstinix/adk-rust
+edit_uri: edit/main/docs/
+copyright: >-
+  adkit is licensed under Apache-2.0. It is an independent community project,
+  not developed, maintained or endorsed by Google.
+
+docs_dir: docs
+exclude_docs: |
+  overrides/
+  requirements.txt
+site_dir: _site
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  font: false
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.top
+    - navigation.footer
+    - navigation.tracking
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.action.edit
+    - content.tabs.link
+
+extra_css:
+  - assets/site.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - def_list
+  - footnotes
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - pymdownx.highlight:
+      anchor_linenums: true
+      pygments_lang_class: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+      dedent_subsections: true
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra:
+  version_label: "0.2"
+  api: https://obstinix.github.io/adk-rust/api/adkit/
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/obstinix/adk-rust
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: info
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Get started:
+      - get-started/index.md
+      - Installation: get-started/installation.md
+      - Quickstart: get-started/quickstart.md
+      - Key concepts: get-started/concepts.md
+  - Agents:
+      - agents/index.md
+      - LLM agents: agents/llm-agents.md
+      - Callbacks: agents/callbacks.md
+      - Workflow agents: agents/workflow-agents.md
+      - Multi-agent systems: agents/multi-agent.md
+      - Custom agents: agents/custom-agents.md
+  - Graph workflows:
+      - graphs/index.md
+      - Routing: graphs/routing.md
+      - Fan-out and joins: graphs/fan-out-and-joins.md
+      - Retries and timeouts: graphs/retries-and-timeouts.md
+      - Human input: graphs/human-input.md
+  - Tools:
+      - tools/index.md
+      - Function tools: tools/function-tools.md
+      - MCP tools: tools/mcp.md
+      - Built-in tools: tools/built-in-tools.md
+  - Models:
+      - models/index.md
+      - Gemini and Vertex AI: models/gemini.md
+      - OpenAI-compatible: models/openai.md
+      - Anthropic Claude: models/claude.md
+      - Custom models: models/custom.md
+  - Sessions and state:
+      - sessions/index.md
+      - State: sessions/state.md
+      - Persistent sessions: sessions/persistence.md
+      - Artifacts: sessions/artifacts.md
+      - Memory: sessions/memory.md
+      - Compaction: sessions/compaction.md
+  - Runtime:
+      - runtime/index.md
+      - Streaming and cancellation: runtime/streaming.md
+      - Plugins: runtime/plugins.md
+      - Observability: runtime/observability.md
+      - Deployment: runtime/deployment.md
+  - Integrations:
+      - integrations/index.md
+      - A2A: integrations/a2a.md
+  - Testing:
+      - testing/index.md
+      - Evaluation: testing/evaluation.md
+  - Reference:
+      - reference/index.md
+      - Cargo features: reference/cargo-features.md
+      - Errors: reference/errors.md
+      - ADK compatibility: reference/compatibility.md
+      - Examples: reference/examples.md
+      - Troubleshooting: reference/troubleshooting.md
+      - API reference: https://obstinix.github.io/adk-rust/api/adkit/

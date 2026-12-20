@@ -1,0 +1,108 @@
+/* adkit documentation theme on Material for MkDocs. */
+
+:root {
+  --md-text-font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --md-code-font-family: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #f3f6f7;
+  --md-primary-fg-color--dark: #e7edef;
+  --md-primary-bg-color: #1b2a30;
+  --md-primary-bg-color--light: #4a5a61;
+  --md-accent-fg-color: #0d6973;
+  --md-accent-fg-color--transparent: rgba(13, 105, 115, 0.1);
+  --md-accent-bg-color: #ffffff;
+  --md-typeset-a-color: #0b6570;
+  --md-default-fg-color: #1b2a30;
+  --md-code-bg-color: #f4f6f7;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 200;
+  --md-primary-fg-color: #121b1f;
+  --md-primary-fg-color--light: #1a262b;
+  --md-primary-fg-color--dark: #0d1417;
+  --md-primary-bg-color: #e3ecef;
+  --md-primary-bg-color--light: #a8b8be;
+  --md-accent-fg-color: #57c2cd;
+  --md-accent-fg-color--transparent: rgba(87, 194, 205, 0.12);
+  --md-accent-bg-color: #0d1417;
+  --md-typeset-a-color: #62c7d1;
+  --md-default-bg-color: #12191d;
+  --md-default-fg-color: #dde5e8;
+  --md-default-fg-color--light: #aab7bc;
+  --md-default-fg-color--lighter: #74838a;
+  --md-default-fg-color--lightest: rgba(221, 229, 232, 0.12);
+  --md-typeset-color: #dde5e8;
+  --md-code-bg-color: #182227;
+}
+
+/* The header and tabs: a quiet bar separated by a tone, not a colour. */
+.md-header, .md-tabs { box-shadow: none; }
+.md-header { border-bottom: 1px solid var(--md-default-fg-color--lightest); }
+.md-tabs { border-bottom: 1px solid var(--md-default-fg-color--lightest); }
+.md-tabs__link { font-size: 0.72rem; opacity: 0.8; }
+.md-tabs__item--active .md-tabs__link { opacity: 1; font-weight: 600; }
+.md-header__title { font-weight: 600; }
+.md-banner { background: var(--md-code-bg-color); color: var(--md-default-fg-color); font-size: 0.7rem; }
+.md-search__form { background-color: var(--md-code-bg-color); }
+.md-search__form:hover { background-color: var(--md-default-fg-color--lightest); }
+.md-banner a { color: var(--md-typeset-a-color); }
+
+/* Reading comfort. */
+.md-typeset { font-size: 0.8rem; line-height: 1.7; }
+.md-typeset h1 { font-weight: 650; letter-spacing: -0.015em; color: var(--md-default-fg-color); margin-bottom: 0.8em; }
+.md-typeset h2 { font-weight: 620; letter-spacing: -0.01em; margin-top: 2em; }
+.md-typeset h3 { font-weight: 600; }
+.md-typeset code { font-size: 0.82em; }
+.md-typeset pre > code { font-size: 0.84em; line-height: 1.6; }
+.md-typeset table:not([class]) { font-size: 0.74rem; border-radius: 0; }
+.md-typeset table:not([class]) th { font-weight: 600; }
+.md-nav__link--active { font-weight: 600; }
+
+/* A Cargo feature or version note under a page title. */
+.md-typeset .requires {
+  display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.6em 0 1.2em;
+}
+.md-typeset .requires span {
+  font-size: 0.66rem; line-height: 1; padding: 0.35em 0.6em; border-radius: 3px;
+  background: var(--md-code-bg-color); color: var(--md-default-fg-color--light);
+}
+.md-typeset .requires span code { font-size: 1em; background: none; padding: 0; }
+
+/* Figures. */
+.md-typeset figure.diagram {
+  display: block; width: 100%; max-width: none; margin: 1.2em 0 1.6em;
+  padding: 1.6em 1.2em 1em; background: var(--md-code-bg-color);
+}
+.md-typeset figure.diagram img { display: block; width: 100%; max-width: 900px; margin: 0 auto; }
+.md-typeset figure.diagram figcaption {
+  font-size: 0.72rem; font-style: normal; text-align: left; max-width: none;
+  margin: 1em 0 0; color: var(--md-default-fg-color--light);
+}
+
+/* Home page. */
+.md-typeset .home-lead { font-size: 1.05rem; line-height: 1.55; max-width: 40em; color: var(--md-default-fg-color); }
+.md-typeset .home-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.4em 0 1.8em; }
+@media (max-width: 44.9375em) {
+  .md-typeset .home-lead { font-size: 0.92rem; }
+  .md-typeset .home-actions .md-button { padding: 0.5em 1em; }
+}
+
+/* Buttons: one accent, square corners, readable in both schemes. */
+.md-typeset .md-button {
+  font-size: 0.75rem; padding: 0.55em 1.2em; border-radius: 3px;
+  color: var(--md-typeset-a-color); border: 1px solid currentColor;
+}
+.md-typeset .md-button--primary {
+  background-color: var(--md-accent-fg-color); border-color: var(--md-accent-fg-color);
+  color: var(--md-accent-bg-color);
+}
+.md-typeset .md-button:focus, .md-typeset .md-button:hover {
+  background-color: var(--md-accent-fg-color); border-color: var(--md-accent-fg-color);
+  color: var(--md-accent-bg-color);
+}
+.md-typeset .home-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; align-items: start; }
+@media (max-width: 60em) { .md-typeset .home-columns { grid-template-columns: minmax(0, 1fr); gap: 0; } }

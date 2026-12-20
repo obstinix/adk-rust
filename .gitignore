@@ -3,5 +3,4 @@
 .env
 .env.*
 /.taste-skill
-/site/_site
-/site/assets/architecture.svg
+/_site

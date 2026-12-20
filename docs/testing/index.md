@@ -1,0 +1,54 @@
+# Testing agents
+
+<div class="requires" markdown><span>Feature `testing`</span></div>
+
+Agent behavior can be tested without network access or API keys. `MockModel`
+replays scripted responses and records every request it receives.
+
+```toml
+[dev-dependencies]
+adkit = { version = "0.2", features = ["testing"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+## A complete test
+
+```rust
+--8<-- "tests/snippets/testing.rs:mock-test"
+```
+
+## Scripting responses
+
+| Method | Scripts |
+|---|---|
+| `reply_text(text)` | a text answer |
+| `reply_function_call(name, args)` | a tool call |
+| `reply(response)` | any `LlmResponse` |
+| `reply_streamed_text(parts)` | fragments, for streaming runs |
+| `reply_items(items)` | an exact sequence of stream items, including errors |
+| `reply_error(error)` | a failed call |
+
+Each model call takes the next scripted response; a call with none left
+fails the turn. `requests()` returns every request received, and
+`remaining()` the number of scripted responses not yet used.
+
+## What to assert
+
+- **The reply:** `runner.ask(...)` returns the final text.
+- **What the model saw:** `model.requests()`: the system instruction, the
+  history, the tool declarations, the tool results.
+- **What happened:** collect `runner.run(...)` into a `Vec<Event>` and check
+  authors, function calls, state deltas.
+- **What was stored:** read the session back from `runner.session_service()`.
+
+## Reproducible event logs
+
+`Platform::new(ManualClock::new(start), SequentialIds::new("id"))` on the
+runner makes timestamps and ids deterministic, so a whole event log can be
+compared with a stored snapshot.
+
+## Evaluating with a real model
+
+Unit tests with `MockModel` check the code around the model. To check the
+model's behavior itself, run [evaluations](evaluation.md) against a real
+model.
