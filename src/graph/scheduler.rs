@@ -60,6 +60,9 @@ pub(crate) struct NodeState {
     /// Failed attempts of the current activation.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) failed_attempts: u32,
+    /// Index of the first session event of the current activation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) history_start: Option<usize>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -314,12 +317,19 @@ impl Run {
         };
         let timeout = spec.timeout;
         let name: Arc<str> = Arc::from(spec.name.as_str());
+        let events_now = self.ctx.with_session(|s| s.events.len());
         let ns = self.node_state(i);
         ns.status = Status::Running;
         ns.input = activation.input.clone();
         ns.triggered_by.clone_from(&activation.triggered_by);
         ns.branch.clone_from(&activation.branch);
         let attempt = ns.failed_attempts + 1;
+        // A rerun after a pause continues the paused activation's history.
+        let history_start = match ns.history_start {
+            Some(start) if !activation.resumed.is_empty() => start,
+            _ => events_now,
+        };
+        ns.history_start = Some(history_start);
 
         let invocation = match &activation.branch {
             Some(b) => self.ctx.with_branch(b.clone()),
@@ -332,6 +342,7 @@ impl Run {
             triggered_by: Arc::from(activation.triggered_by.as_str()),
             attempt,
             resumed: Arc::new(activation.resumed.clone()),
+            history_start,
         };
         let platform = self.ctx.platform().clone();
         let events = node_stream(i, node, ctx, activation.input.clone(), timeout, platform);
@@ -376,6 +387,16 @@ impl Run {
             }
             let routes = event.route_values();
             if !routes.is_empty() {
+                // Record the choice in both runtimes' forms: ADK Go reads
+                // `routes`, ADK Python `actions.route`.
+                if event.routes.is_empty() {
+                    event.routes.clone_from(&routes);
+                }
+                if event.actions.route.is_none() {
+                    event.actions.route = Some(Value::Array(
+                        routes.iter().cloned().map(Value::String).collect(),
+                    ));
+                }
                 if live.routes.is_some() {
                     live.broken
                         .get_or_insert_with(|| "produced more than one routing event".into());

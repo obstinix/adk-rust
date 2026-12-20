@@ -209,9 +209,9 @@ impl Event {
         self
     }
 
-    /// The route values the event chooses: [`Event::routes`] followed by
-    /// those in [`EventActions::route`] (ADK Python's form), with numbers
-    /// and booleans as text (`7`, `true`).
+    /// The route values the event chooses: [`Event::routes`] if set,
+    /// otherwise those in [`EventActions::route`] (ADK Python's form), with
+    /// numbers and booleans as text (`7`, `true`).
     pub fn route_values(&self) -> Vec<String> {
         fn text(v: &Value) -> Option<String> {
             match v {
@@ -221,7 +221,10 @@ impl Event {
                 _ => None,
             }
         }
-        let mut values = self.routes.clone();
+        if !self.routes.is_empty() {
+            return self.routes.clone();
+        }
+        let mut values = Vec::new();
         match &self.actions.route {
             Some(Value::Array(items)) => values.extend(items.iter().filter_map(text)),
             Some(other) => values.extend(text(other)),
@@ -317,9 +320,9 @@ pub struct EventActions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compaction: Option<EventCompaction>,
     /// A graph workflow node's route choice as ADK Python records it: a
-    /// string, number or boolean, or a list of them. adkit writes route
-    /// choices to [`Event::routes`], as ADK Go does, and reads both; see
-    /// [`Event::route_values`].
+    /// string, number or boolean, or a list of them. Graph workflows write
+    /// their route choices both here and to [`Event::routes`] (ADK Go's
+    /// form), so both runtimes can read them; see [`Event::route_values`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<Value>,
 }

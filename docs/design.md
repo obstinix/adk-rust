@@ -67,8 +67,11 @@ Everything else (events, contexts, requests, configs) is a concrete type.
 - **Events and sessions** use ADK's camelCase JSON. Test fixtures are written
   by ADK Python itself. Timestamps are float seconds, as in ADK Python (ADK
   Go writes RFC 3339 strings, ADK TypeScript milliseconds).
-- **Graph route choices** are written to `routes`, as ADK Go does; ADK
-  Python's `actions.route` is read too.
+- **Graph route choices** are written in both ADK forms: `routes` (ADK Go)
+  and `actions.route` (ADK Python), and either is read.
+- **Both directions are tested:** fixtures written by ADK Python are read by
+  adkit, and sessions, events and eval sets written by adkit are loaded with
+  ADK Python's own models in CI.
 - **Eval sets and eval configs** use ADK Python's files (`*.evalset.json`,
   `eval_config.json`), in snake_case or camelCase.
 - **A2A** messages carry ADK's metadata (`adk_type` on data parts,
@@ -131,9 +134,13 @@ Everything else (events, contexts, requests, configs) is a concrete type.
   stops silently, and more than one terminal output is an error.
 - Nodes run concurrently inside one stream; a busy node's next activation
   waits for the current one.
+- Agent nodes run a single turn, as in ADK: the agent sees the node's input
+  and its own activation, not the session history, and the input is not
+  stored.
 - A paused run is saved as JSON in session state, so every session backend
-  supports it without changes. ADK Go rebuilds it from the event history
-  instead.
+  supports it without changes. ADK Python and ADK Go rebuild it from the
+  event history instead, so a run paused by adkit can only be resumed by
+  adkit.
 - A node resumes once all of its open requests are answered, and a lone open
   request also accepts a plain text reply.
 

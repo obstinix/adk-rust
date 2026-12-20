@@ -125,7 +125,13 @@ async fn build_request(
         Some(Instruction::Provider(f)) => Some(f(ctx.clone()).await?),
     };
     let contents = ctx.with_session(|s| {
-        build_contents(&s.events, &agent.name, ctx.branch(), agent.include_contents)
+        build_contents(
+            &s.events,
+            &agent.name,
+            ctx.branch(),
+            agent.include_contents,
+            ctx.node_turn(),
+        )
     });
     let mut instruction = instruction.unwrap_or_default();
     let mut tools = agent.tools.clone();

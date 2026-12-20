@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::FutureExt;
-use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
@@ -63,32 +62,21 @@ pub trait Clock: Send + Sync + 'static {
     ///
     /// Graph workflows use it to wait between retries of a failed node and to
     /// time nodes out. The default implementation needs no async runtime: it
-    /// parks a short-lived thread for the duration. Override it to use your
+    /// uses one timer thread shared by the whole process (`futures-timer`),
+    /// and dropping the future cancels the wait. Override it to use your
     /// runtime's timer instead, for example `tokio::time::sleep`.
     fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
-        thread_sleep(duration)
+        timer_sleep(duration)
     }
 }
 
-/// Completes after `duration`, using a parked thread rather than a runtime
-/// timer.
-fn thread_sleep(duration: Duration) -> BoxFuture<'static, ()> {
+/// Completes after `duration`, on `futures-timer`'s single shared timer
+/// thread rather than a runtime's timer.
+fn timer_sleep(duration: Duration) -> BoxFuture<'static, ()> {
     if duration.is_zero() {
         return futures::future::ready(()).boxed();
     }
-    let (tx, rx) = oneshot::channel::<()>();
-    let spawned = std::thread::Builder::new()
-        .name("adkit-sleep".into())
-        .spawn(move || {
-            std::thread::sleep(duration);
-            let _ = tx.send(());
-        });
-    match spawned {
-        Ok(_) => rx.map(|_| ()).boxed(),
-        // Without a thread there is no way to wait; do not wait at all rather
-        // than never completing.
-        Err(_) => futures::future::ready(()).boxed(),
-    }
+    futures_timer::Delay::new(duration).boxed()
 }
 
 /// A source of unique identifiers for events and sessions.

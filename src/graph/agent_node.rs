@@ -7,15 +7,16 @@ use async_stream::try_stream;
 use futures::StreamExt;
 use serde_json::Value;
 
-use super::{Node, NodeContext, START};
-use crate::agent::{Agent, EventStream};
+use super::{Node, NodeContext};
+use crate::agent::{Agent, EventStream, NodeTurn};
 use crate::types::Content;
 
 /// A node that runs an agent, such as an [`LlmAgent`](crate::agent::LlmAgent).
 ///
-/// The node is named after the agent. Its input reaches the agent as a user
-/// message, recorded in the history, unless the node follows [`START`]
-/// (whose input is the user's own message, already in the history). A string
+/// The node is named after the agent. As in ADK, the agent runs in a
+/// *single turn*: an LLM agent's request holds the node's input as the
+/// user's message, then only what the agent did in this activation, not the
+/// whole session history. The input is not stored in the session. A string
 /// input is sent as is; any other input, such as a join's object, as JSON.
 ///
 /// The agent's events are passed on unchanged. When it finishes, the node's
@@ -25,7 +26,7 @@ use crate::types::Content;
 ///
 /// An agent node is always [rerun on resume](super::WorkflowBuilder::rerun_on_resume):
 /// when one of the agent's long-running tools pauses the workflow and the user
-/// answers, the agent runs again and finds the answer in its history.
+/// answers, the agent runs again and sees its earlier calls and the answer.
 pub struct AgentNode {
     agent: Arc<dyn Agent>,
 }
@@ -62,20 +63,16 @@ impl Node for AgentNode {
     fn run(&self, ctx: NodeContext, input: Value) -> EventStream {
         let agent = self.agent.clone();
         Box::pin(try_stream! {
-            if ctx.triggered_by() != START && !ctx.is_resumed() {
-                let text = match &input {
-                    Value::Null => None,
-                    Value::String(s) => Some(s.clone()),
-                    other => Some(other.to_string()),
-                };
-                if let Some(text) = text {
-                    let mut event = ctx.new_event().with_content(Content::user(text));
-                    event.author = "user".into();
-                    yield event;
-                }
-            }
-
-            let invocation = ctx.invocation().with_agent(agent.clone());
+            let text = match &input {
+                Value::Null => None,
+                Value::String(s) => Some(s.clone()),
+                other => Some(other.to_string()),
+            };
+            let turn = NodeTurn {
+                input: text.map(Content::user),
+                history_start: ctx.history_start(),
+            };
+            let invocation = ctx.invocation().with_agent(agent.clone()).with_node_turn(turn);
             let mut events = crate::agent::run_traced(&agent, invocation);
             let mut reply: Option<String> = None;
             while let Some(event) = events.next().await {

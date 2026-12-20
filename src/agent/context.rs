@@ -149,6 +149,18 @@ pub struct InvocationContext {
     inner: Arc<InvocationInner>,
     agent: Arc<dyn Agent>,
     branch: Option<String>,
+    node_turn: Option<Arc<NodeTurn>>,
+}
+
+/// What an agent sees when it runs as a graph workflow node: ADK's
+/// `single_turn` mode. Its request holds the node's input, then only the
+/// events of this activation, instead of the whole session history.
+#[derive(Debug)]
+pub(crate) struct NodeTurn {
+    /// The node's input, sent as the user's message. Not stored.
+    pub(crate) input: Option<Content>,
+    /// Index of the first session event of this activation.
+    pub(crate) history_start: usize,
 }
 
 impl fmt::Debug for InvocationContext {
@@ -198,6 +210,7 @@ impl InvocationContext {
             }),
             agent,
             branch: None,
+            node_turn: None,
         };
         (
             ctx,
@@ -214,6 +227,19 @@ impl InvocationContext {
             agent,
             ..self.clone()
         }
+    }
+
+    /// A context in which LLM agents run in a graph node's single turn.
+    pub(crate) fn with_node_turn(&self, turn: NodeTurn) -> Self {
+        InvocationContext {
+            node_turn: Some(Arc::new(turn)),
+            ..self.clone()
+        }
+    }
+
+    /// The graph node turn this context runs in, if any.
+    pub(crate) fn node_turn(&self) -> Option<&NodeTurn> {
+        self.node_turn.as_deref()
     }
 
     /// A context whose events are recorded on `branch`.

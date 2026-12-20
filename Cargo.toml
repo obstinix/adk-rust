@@ -62,6 +62,7 @@ axum = { version = "0.8", default-features = false, optional = true }
 base64 = "0.22"
 bytes = { version = "1", optional = true }
 futures = { version = "0.3", default-features = false, features = ["std"] }
+futures-timer = "3"
 google-cloud-auth = { version = "1.20", default-features = false, features = ["default-rustls-provider"], optional = true }
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-blocking-client"], optional = true }

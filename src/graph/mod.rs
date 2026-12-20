@@ -165,6 +165,9 @@ pub struct NodeContext {
     triggered_by: Arc<str>,
     attempt: u32,
     resumed: Arc<BTreeMap<String, Value>>,
+    /// Index of the first session event of this activation (kept across a
+    /// pause, so a rerun sees what it did before pausing).
+    history_start: usize,
 }
 
 impl fmt::Debug for NodeContext {
@@ -221,6 +224,11 @@ impl NodeContext {
     /// requests.
     pub fn is_resumed(&self) -> bool {
         !self.resumed.is_empty()
+    }
+
+    /// Index of the first session event of this activation.
+    pub(crate) fn history_start(&self) -> usize {
+        self.history_start
     }
 
     /// A new event from this node: authored by the workflow, on this

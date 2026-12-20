@@ -1,5 +1,6 @@
 //! Building the model's conversation history from session events.
 
+use crate::agent::NodeTurn;
 use crate::session::Event;
 use crate::types::{Content, Part, PartData, Role};
 
@@ -29,12 +30,21 @@ pub enum IncludeContents {
 /// other branches are skipped; the user's and this agent's messages are sent
 /// as they are; messages from other agents become user-role context, with
 /// their text fenced as quoted data so it cannot pose as instructions.
+///
+/// In a graph node's turn, the history is the node's input followed by the
+/// events of that activation only.
 pub(crate) fn build_contents(
     events: &[Event],
     agent_name: &str,
     branch: Option<&str>,
     include: IncludeContents,
+    turn: Option<&NodeTurn>,
 ) -> Vec<Content> {
+    let events = match turn {
+        Some(turn) => &events[turn.history_start.min(events.len())..],
+        None => events,
+    };
+    let input = turn.and_then(|t| t.input.clone());
     let events = crate::compaction::apply(events, agent_name);
     let visible: Vec<&Event> = events
         .iter()
@@ -47,17 +57,15 @@ pub(crate) fn build_contents(
             .rposition(|e| e.author == "user")
             .unwrap_or(0),
     };
-    visible[start..]
-        .iter()
-        .filter_map(|e| {
-            let content = e.content.as_ref()?;
-            if e.author != "user" && e.author != agent_name {
-                present_other_agent_message(&e.author, content)
-            } else {
-                Some(strip_generated_ids(content))
-            }
-        })
-        .collect()
+    let history = visible[start..].iter().filter_map(|e| {
+        let content = e.content.as_ref()?;
+        if e.author != "user" && e.author != agent_name {
+            present_other_agent_message(&e.author, content)
+        } else {
+            Some(strip_generated_ids(content))
+        }
+    });
+    input.into_iter().chain(history).collect()
 }
 
 /// An event is visible on `branch` when either has no branch, or the event's
@@ -171,7 +179,7 @@ mod tests {
             blank,
             ev("me", Content::model("hello")),
         ];
-        let c = build_contents(&events, "me", None, IncludeContents::Default);
+        let c = build_contents(&events, "me", None, IncludeContents::Default, None);
         assert_eq!(c, vec![Content::user("hi"), Content::model("hello")]);
     }
 
@@ -193,7 +201,7 @@ mod tests {
             ),
             ev("other", Content::new(Role::User, [response])),
         ];
-        let c = build_contents(&events, "me", None, IncludeContents::Default);
+        let c = build_contents(&events, "me", None, IncludeContents::Default, None);
         assert_eq!(c.len(), 2);
         assert_eq!(c[0].role, Some(Role::User));
         let texts: Vec<_> = c[0]
@@ -226,7 +234,7 @@ mod tests {
             "other",
             Content::new(Role::Model, [thought, Part::text("  ")]),
         )];
-        assert!(build_contents(&events, "me", None, IncludeContents::Default).is_empty());
+        assert!(build_contents(&events, "me", None, IncludeContents::Default, None).is_empty());
     }
 
     #[test]
@@ -241,7 +249,7 @@ mod tests {
             on("a.b.d"),
         ];
         let texts = |branch| -> Vec<String> {
-            build_contents(&events, "me", branch, IncludeContents::Default)
+            build_contents(&events, "me", branch, IncludeContents::Default, None)
                 .iter()
                 .map(Content::text)
                 .collect()
@@ -258,7 +266,7 @@ mod tests {
             ev("user", Content::user("second")),
             ev("me", Content::model("two")),
         ];
-        let c = build_contents(&events, "me", None, IncludeContents::None);
+        let c = build_contents(&events, "me", None, IncludeContents::None, None);
         assert_eq!(
             c.iter().map(Content::text).collect::<Vec<_>>(),
             ["second", "two"]
@@ -292,7 +300,7 @@ mod tests {
                 ),
             ),
         ];
-        let c = build_contents(&events, "me", None, IncludeContents::Default);
+        let c = build_contents(&events, "me", None, IncludeContents::Default, None);
         let ids: Vec<_> = c[0].function_calls().map(|f| f.id.clone()).collect();
         assert_eq!(ids, [None, Some("model-id".to_owned())]);
         assert_eq!(c[1].function_responses().next().unwrap().id, None);

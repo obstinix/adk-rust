@@ -101,9 +101,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --features postgres --test session_service -- postgres_backend
 
-  # A2A against Google's ADK Python, in both directions. The Python agents
+  # Interoperability with Google's ADK Python: A2A in both directions, and
+  # the JSON adkit writes loaded by ADK Python's own models. The Python agents
   # use no model, so no secrets are needed.
-  a2a-interop:
+  adk-python:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -113,7 +114,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "google-adk[a2a]==2.17.1" uvicorn
-      - run: cargo test --features a2a,testing --test a2a_interop --no-run
+      - run: cargo test --features a2a,eval,testing --test a2a_interop --test adk_python_compat --no-run
+      - name: adkit's JSON, read by ADK Python
+        run: |
+          ADKIT_COMPAT_DIR="$RUNNER_TEMP/adkit-json" \
+            cargo test --features eval,testing --test adk_python_compat -- --ignored
+          python tests/interop/check_adkit_json.py "$RUNNER_TEMP/adkit-json"
       - name: Rust client, ADK Python server
         run: |
           python tests/interop/python_adk_server.py 8765 &
@@ -133,6 +139,23 @@ jobs:
           done
           python tests/interop/python_adk_client.py http://127.0.0.1:8766
           wait $server
+
+  # Each Cargo feature builds on its own, so features do not lean on each
+  # other's dependencies.
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check each feature alone
+        run: |
+          cargo check --lib --no-default-features
+          for feature in gemini vertex openai anthropic mcp file-artifacts sqlite postgres a2a otel eval testing; do
+            echo "::group::$feature"
+            cargo check --lib --no-default-features --features "$feature"
+            echo "::endgroup::"
+          done
 
   # Breaking API changes compared with the latest release on crates.io.
   # Skipped until the first release is published.

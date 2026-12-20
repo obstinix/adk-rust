@@ -10,7 +10,7 @@ use adkit::graph::{FnNode, NodeContext, NodeOutput, RequestInput, RetryPolicy, S
 use adkit::prelude::*;
 use adkit::session::GetSessionRequest;
 use adkit::testing::MockModel;
-use futures::TryStreamExt;
+use futures::{StreamExt, TryStreamExt};
 use serde_json::{Value, json};
 
 fn runner(wf: Workflow) -> Runner {
@@ -99,6 +99,7 @@ async fn linear_chain_passes_outputs_along() {
     );
     let event = &events[0];
     assert_eq!(event.author, "wf");
+    assert!(event.routes.is_empty() && event.actions.route.is_none());
     assert_eq!(event.node_info.as_ref().unwrap().path, "wf/a");
     assert_eq!(event.branch, None);
     // Persisted with the new fields, and no saved state for a finished run.
@@ -559,6 +560,26 @@ impl adkit::graph::Node for Emits {
 }
 
 #[tokio::test]
+async fn route_choices_are_stored_in_both_adk_forms() {
+    let wf = Workflow::builder("wf")
+        .node(router(vec!["true"]))
+        .node(leaf("yes"))
+        .edge(START, "router")
+        .route("router", true, "yes")
+        .build()
+        .unwrap();
+    let runner = runner(wf);
+    say(&runner, "x").await.unwrap();
+    let stored = session(&runner).await;
+    let choice = stored.events.iter().find(|e| !e.routes.is_empty()).unwrap();
+    assert_eq!(choice.routes, ["true"]);
+    assert_eq!(choice.actions.route, Some(json!(["true"])));
+    let written = serde_json::to_value(choice).unwrap();
+    assert_eq!(written["routes"], json!(["true"]));
+    assert_eq!(written["actions"]["route"], json!(["true"]));
+}
+
+#[tokio::test]
 async fn routes_in_adk_python_form_are_followed() {
     let mut choose = blank().with_output("x");
     choose.actions.route = Some(json!(["urgent"]));
@@ -870,7 +891,7 @@ async fn a_paused_workflow_survives_a_new_runner() {
 }
 
 #[tokio::test]
-async fn agent_nodes_take_input_as_a_message_and_output_their_reply() {
+async fn agent_nodes_run_a_single_turn_on_their_input() {
     let drafter_model = MockModel::new("m").reply_text("Draft: Rust is fast.");
     let editor_model = MockModel::new("m").reply_text("Rust is fast and safe.");
     let drafter = LlmAgent::builder("drafter")
@@ -897,15 +918,13 @@ async fn agent_nodes_take_input_as_a_message_and_output_their_reply() {
     let reply = runner.ask("u", "s", "Write about Rust").await.unwrap();
     assert_eq!(reply, "Rust is fast and safe.");
 
-    // The first agent follows START: it sees the user's message once.
+    // As in ADK's single_turn mode, each agent sees its node's input as the
+    // user's message and nothing else from the session: the editor does not
+    // see the user's request or the drafter's reply.
     let drafter_req = &drafter_model.requests()[0];
     assert_eq!(drafter_req.contents, [Content::user("Write about Rust")]);
-    // The editor gets the previous node's output as a user message.
     let editor_req = &editor_model.requests()[0];
-    assert_eq!(
-        editor_req.contents.last().unwrap(),
-        &Content::user("Rust is fast.")
-    );
+    assert_eq!(editor_req.contents, [Content::user("Rust is fast.")]);
 
     let s = session(&runner).await;
     assert_eq!(
@@ -916,10 +935,76 @@ async fn agent_nodes_take_input_as_a_message_and_output_their_reply() {
         output_of(&s.events, "editor"),
         Some(json!("Rust is fast and safe."))
     );
+    // The node input is not stored: the only user message is the real one.
     let authors: Vec<_> = s.events.iter().map(|e| e.author.as_str()).collect();
+    assert_eq!(authors, ["user", "drafter", "wf", "wf", "editor", "wf"]);
+}
+
+#[tokio::test]
+async fn an_agent_node_sees_its_own_tool_calls_within_the_turn() {
+    let model = MockModel::new("m")
+        .reply_function_call("lookup", json!({"q": "rust"}).as_object().unwrap().clone())
+        .reply_text("Found it.");
+    let lookup = FunctionTool::new(
+        "lookup",
+        "Looks something up.",
+        |_: Value, _ctx: ToolContext| async move { Ok(json!({"hit": true})) },
+    )
+    .unwrap();
+    let agent = LlmAgent::builder("finder")
+        .model(model.clone())
+        .tool(lookup)
+        .build()
+        .unwrap();
+    let wf = Workflow::builder("wf")
+        .node(append("prep", " please"))
+        .agent(agent)
+        .edge(START, "prep")
+        .edge("prep", "finder")
+        .build()
+        .unwrap();
+    say(&runner(wf), "find rust").await.unwrap();
+    let second = &model.requests()[1];
+    // Input, the agent's call, the tool's result: the activation's history.
+    assert_eq!(second.contents.len(), 3);
+    assert_eq!(second.contents[0], Content::user("find rust please"));
+    assert!(second.contents[1].function_calls().next().is_some());
+    assert!(second.contents[2].function_responses().next().is_some());
+}
+
+#[tokio::test]
+async fn dropping_the_stream_cancels_running_nodes() {
+    struct Flag(Arc<AtomicUsize>);
+    impl Drop for Flag {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let d = dropped.clone();
+    let wf = Workflow::builder("wf")
+        .node(FnNode::new("slow", move |_, _| {
+            let flag = Flag(d.clone());
+            async move {
+                futures::future::pending::<()>().await;
+                drop(flag);
+                Ok(NodeOutput::new())
+            }
+        }))
+        .edge(START, "slow")
+        .build()
+        .unwrap();
+    let runner = runner(wf);
+    let mut events = runner.run("u", "s", Content::user("go"));
+    // Let the node start, then walk away from the turn.
+    let poll = tokio::time::timeout(Duration::from_millis(50), events.next()).await;
+    assert!(poll.is_err(), "the node never finishes");
+    assert_eq!(dropped.load(Ordering::SeqCst), 0);
+    drop(events);
     assert_eq!(
-        authors,
-        ["user", "drafter", "wf", "wf", "user", "editor", "wf"]
+        dropped.load(Ordering::SeqCst),
+        1,
+        "the node's future was dropped"
     );
 }
 

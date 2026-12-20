@@ -101,6 +101,13 @@ Integration and operations:
 
 ### Changed
 
+- Graph workflow agent nodes run a single turn, as in ADK: the agent sees
+  the node's input and its own activation, and the input is no longer stored
+  in the session as a user message.
+- Graph workflows write route choices in both ADK forms (`routes` for ADK
+  Go, `actions.route` for ADK Python).
+- `Clock::sleep`'s default waits on one shared timer thread
+  (`futures-timer`) instead of starting a thread per wait.
 - Several before-agent (or after-agent) callbacks: the first that returns
   content now wins and the rest are skipped, as in ADK.
 - `RunConfig::max_llm_calls` counts model calls across the whole
