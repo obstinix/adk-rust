@@ -4,7 +4,7 @@
 //! [Agent Development Kit (ADK)](https://adk.dev) architecture. Not affiliated
 //! with or endorsed by Google.
 //!
-//! **Status: pre-release (v0.1, milestone M4).** This version provides the
+//! **Status: pre-release (v0.1 plus milestone M5).** This version provides the
 //! foundation the agent runtime is built on:
 //!
 //! - [`types`]: conversation content ([`Content`], [`Part`], function calls),
@@ -16,18 +16,20 @@
 //!   streaming aggregation and, with the default `gemini` feature, a Gemini
 //!   client.
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
-//! - [`tool`]: the [`Tool`](tool::Tool) trait and typed
-//!   [`FunctionTool`](tool::FunctionTool)s.
+//! - [`tool`]: the [`Tool`](tool::Tool) trait, typed
+//!   [`FunctionTool`](tool::FunctionTool)s, [`AgentTool`](tool::AgentTool)
+//!   and [`ExitLoopTool`](tool::ExitLoopTool).
 //! - [`agent`]: the [`Agent`](agent::Agent) trait,
 //!   [`LlmAgent`](agent::LlmAgent) (instructions, tools, callbacks),
-//!   [`SequentialAgent`](agent::SequentialAgent) for pipelines, and
-//!   [`FnAgent`](agent::FnAgent) for custom steps.
+//!   the workflow agents [`SequentialAgent`](agent::SequentialAgent),
+//!   [`ParallelAgent`](agent::ParallelAgent) and
+//!   [`LoopAgent`](agent::LoopAgent), [`FnAgent`](agent::FnAgent) for custom
+//!   steps, and LLM-driven transfer between agents.
 //! - [`runner`]: the [`Runner`](runner::Runner), which runs an agent for a
 //!   user turn and stores its events.
 //! - `testing` (feature `testing`): a scripted `MockModel`.
 //!
-//! Parallel and loop agents, delegation between agents, memory, artifacts and
-//! MCP arrive in later milestones.
+//! Plugins, memory, artifacts and MCP arrive in later milestones.
 //!
 //! ```
 //! use adkit::prelude::*;
@@ -67,7 +69,8 @@ pub use error::{Error, Result};
 pub mod prelude {
     pub use crate::agent::{
         Agent, BeforeModel, BeforeTool, CallbackContext, EventStream, FnAgent, InvocationContext,
-        LlmAgent, RunConfig, SequentialAgent, StreamingMode, ToolCall, ToolContext,
+        LlmAgent, LoopAgent, ParallelAgent, RunConfig, SequentialAgent, StreamingMode, ToolCall,
+        ToolContext,
     };
     pub use crate::error::{Error, Result};
     #[cfg(feature = "gemini")]
@@ -79,7 +82,7 @@ pub mod prelude {
         CreateSessionRequest, Event, EventActions, GetSessionRequest, InMemorySessionService,
         ListSessionsRequest, Session, SessionKey, SessionService,
     };
-    pub use crate::tool::{FunctionTool, Tool};
+    pub use crate::tool::{AgentTool, ExitLoopTool, FunctionTool, Tool};
     pub use crate::types::{Content, FunctionCall, FunctionResponse, Part, PartData, Role};
 }
 

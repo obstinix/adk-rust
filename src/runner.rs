@@ -6,13 +6,14 @@ use std::sync::Arc;
 use async_stream::try_stream;
 use futures::StreamExt;
 
+use crate::agent::tree::agent_to_run;
 use crate::agent::{
     Agent, EventStream, InvocationContext, RunConfig, SessionHandle, validate_agent_tree,
 };
 use crate::platform::Platform;
 use crate::session::{
     CreateSessionRequest, Event, GetSessionRequest, InMemorySessionService, SessionKey,
-    SessionService,
+    SessionService, StateDelta,
 };
 use crate::types::{Content, Role};
 use crate::{Error, Result};
@@ -21,7 +22,9 @@ use crate::{Error, Result};
 /// date.
 ///
 /// For each call to [`run`](Self::run) the runner loads (or creates) the
-/// session, stores the user's message, runs the root agent, and stores every
+/// session, stores the user's message, picks the agent to answer (the root,
+/// or the agent that took over through a transfer in an earlier turn and can
+/// still transfer back up the tree), runs it, and stores every
 /// complete event the agent produces **before** asking the agent for the
 /// next one. Partial (streaming) events are passed through without being
 /// stored. Every event is also yielded to the caller.
@@ -113,6 +116,18 @@ impl Runner {
         message: Content,
         config: RunConfig,
     ) -> EventStream {
+        self.run_internal(user_id, session_id, message, config, StateDelta::new())
+    }
+
+    /// Like `run_with_config`, recording `state_delta` on the user's event.
+    pub(crate) fn run_internal(
+        &self,
+        user_id: impl Into<String>,
+        session_id: impl Into<String>,
+        message: Content,
+        config: RunConfig,
+        state_delta: StateDelta,
+    ) -> EventStream {
         let this = self.clone();
         let user_id = user_id.into();
         let session_id = session_id.into();
@@ -123,22 +138,25 @@ impl Runner {
 
             let mut message = message;
             message.role = Some(Role::User);
-            let user_event = Event::new(&this.platform, &invocation_id, "user").with_content(message.clone());
+            let mut user_event = Event::new(&this.platform, &invocation_id, "user").with_content(message.clone());
+            user_event.actions.state_delta = state_delta;
             handle.append(this.session_service.as_ref(), user_event).await?;
+            let agent_to_run = handle.read(|s| agent_to_run(&this.agent, &s.events));
 
             let ctx = InvocationContext::new(
                 invocation_id,
                 handle.clone(),
                 this.agent.clone(),
+                agent_to_run.clone(),
                 Some(message),
                 config,
                 this.platform.clone(),
             );
-            let mut events = this.agent.run(ctx);
+            let mut events = agent_to_run.run(ctx);
             while let Some(event) = events.next().await {
                 let mut event = event?;
                 if event.author.is_empty() {
-                    event.author = this.agent.name().to_owned();
+                    event.author = agent_to_run.name().to_owned();
                 }
                 if event.partial {
                     yield event;

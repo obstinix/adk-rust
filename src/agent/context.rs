@@ -1,7 +1,7 @@
 //! Execution contexts handed to agents, tools and callbacks.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
@@ -104,7 +104,9 @@ struct InvocationInner {
     user_content: Option<Content>,
     run_config: RunConfig,
     platform: Platform,
+    root: Arc<dyn Agent>,
     ended: AtomicBool,
+    llm_calls: AtomicU32,
 }
 
 /// Everything an agent needs while it runs: the session, the current agent,
@@ -133,6 +135,7 @@ impl InvocationContext {
     pub(crate) fn new(
         invocation_id: String,
         session: SessionHandle,
+        root: Arc<dyn Agent>,
         agent: Arc<dyn Agent>,
         user_content: Option<Content>,
         run_config: RunConfig,
@@ -145,7 +148,9 @@ impl InvocationContext {
                 user_content,
                 run_config,
                 platform,
+                root,
                 ended: AtomicBool::new(false),
+                llm_calls: AtomicU32::new(0),
             }),
             agent,
             branch: None,
@@ -181,6 +186,22 @@ impl InvocationContext {
     /// Name of the agent currently running.
     pub fn agent_name(&self) -> &str {
         self.agent.name()
+    }
+
+    /// The root of the agent tree being run.
+    pub fn root_agent(&self) -> &Arc<dyn Agent> {
+        &self.inner.root
+    }
+
+    /// Finds an agent by name anywhere in the agent tree.
+    pub fn find_agent(&self, name: &str) -> Option<Arc<dyn Agent>> {
+        super::tree::find_agent(&self.inner.root, name)
+    }
+
+    /// Counts a model call and returns the number made so far in this
+    /// invocation.
+    pub(crate) fn count_llm_call(&self) -> u32 {
+        self.inner.llm_calls.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// The branch events are recorded on, if any.

@@ -10,6 +10,7 @@
 mod context;
 mod custom;
 mod llm;
+pub(crate) mod tree;
 mod workflow;
 
 use std::future::Future;
@@ -24,7 +25,10 @@ pub(crate) use context::SessionHandle;
 pub use context::{CallbackContext, InvocationContext, RunConfig, StreamingMode, ToolContext};
 pub use custom::FnAgent;
 pub use llm::{BeforeModel, BeforeTool, IncludeContents, LlmAgent, LlmAgentBuilder, ToolCall};
-pub use workflow::{SequentialAgent, SequentialAgentBuilder};
+pub use workflow::{
+    LoopAgent, LoopAgentBuilder, ParallelAgent, ParallelAgentBuilder, SequentialAgent,
+    SequentialAgentBuilder,
+};
 
 use crate::session::Event;
 use crate::types::Content;
@@ -50,8 +54,37 @@ pub trait Agent: Send + Sync + 'static {
         &[]
     }
 
+    /// How this agent takes part in LLM-driven transfers between agents.
+    ///
+    /// `None` (the default) means the agent cannot transfer control itself,
+    /// which is the case for workflow and custom agents; they can still be
+    /// transferred *to*. [`LlmAgent`] returns its policy.
+    fn transfer_policy(&self) -> Option<TransferPolicy> {
+        None
+    }
+
     /// Runs the agent. Events without an author are attributed to the agent.
     fn run(&self, ctx: InvocationContext) -> EventStream;
+}
+
+/// Where an agent that can transfer control may send it, besides its own
+/// sub-agents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TransferPolicy {
+    /// May transfer back to its parent (when the parent can transfer too).
+    pub allow_transfer_to_parent: bool,
+    /// May transfer to its parent's other sub-agents.
+    pub allow_transfer_to_peers: bool,
+}
+
+impl Default for TransferPolicy {
+    fn default() -> Self {
+        TransferPolicy {
+            allow_transfer_to_parent: true,
+            allow_transfer_to_peers: true,
+        }
+    }
 }
 
 /// A before/after-agent callback: returning content ends the agent with that

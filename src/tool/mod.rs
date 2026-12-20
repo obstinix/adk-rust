@@ -1,6 +1,8 @@
 //! Tools: functions an LLM agent lets the model call.
 //!
 //! Most tools are built with [`FunctionTool`] from a typed async closure.
+//! [`AgentTool`] lets a model call another agent like a function, and
+//! [`ExitLoopTool`] lets it end a [`LoopAgent`](crate::agent::LoopAgent).
 //! Implement [`Tool`] directly for full control over the declaration.
 //!
 //! When a tool returns `Err`, the error text is sent back to the model as the
@@ -8,12 +10,16 @@
 //! retrying with different arguments); the run continues. A result that is
 //! not a JSON object is wrapped as `{"result": value}`.
 
+mod agent_tool;
+mod exit_loop;
 mod function;
 
 use futures::future::BoxFuture;
 use serde_json::Value;
 
 pub use crate::agent::{CallbackContext, ToolContext};
+pub use agent_tool::AgentTool;
+pub use exit_loop::ExitLoopTool;
 pub use function::FunctionTool;
 
 use crate::Result;

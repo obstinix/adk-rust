@@ -9,10 +9,13 @@ use futures::stream;
 use serde_json::{Value, json};
 
 use super::contents::{GENERATED_CALL_ID_PREFIX, build_contents};
+use super::transfer::{self, TRANSFER_TOOL, TransferToAgentTool};
 use super::{BeforeModel, BeforeTool, Instruction, LlmInner, ToolCall, instructions};
+use crate::agent::tree::{find_parent, transfer_targets};
 use crate::agent::{CallbackContext, EventStream, InvocationContext, StreamingMode};
 use crate::model::{LlmRequest, LlmResponse, LlmResponseStream};
 use crate::session::{Event, EventActions};
+use crate::tool::Tool;
 use crate::types::{Content, FunctionCall, FunctionResponse, JsonObject, Part, PartData, Role};
 use crate::{Error, Result};
 
@@ -20,21 +23,19 @@ use crate::{Error, Result};
 /// ended, or a step produces nothing.
 pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
     Box::pin(try_stream! {
-        let mut llm_calls: u32 = 0;
         loop {
             if ctx.is_ended() {
                 break;
             }
-            llm_calls += 1;
             let limit = ctx.run_config().max_llm_calls;
-            if llm_calls > limit {
+            if ctx.count_llm_call() > limit {
                 Err(Error::LimitExceeded(format!(
                     "agent '{}' exceeded {limit} model calls in one invocation",
                     agent.name
                 )))?;
             }
 
-            let request = build_request(&agent, &ctx).await?;
+            let (request, tools) = build_request(&agent, &ctx).await?;
             let cb_ctx = CallbackContext::new(ctx.clone(), None);
             let mut responses: LlmResponseStream = match before_model(&agent, &cb_ctx, request).await? {
                 BeforeModel::Continue(request) => agent.model.generate(request),
@@ -65,9 +66,25 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
                     last = Some(event);
                     continue;
                 }
-                let response_event = execute_tools(&agent, &ctx, calls).await?;
+                let response_event = execute_tools(&agent, &tools, &ctx, calls).await?;
+                let transfer = response_event.actions.transfer_to_agent.clone();
                 yield response_event.clone();
                 last = Some(response_event);
+
+                if let Some(target_name) = transfer {
+                    let target = ctx.find_agent(&target_name).ok_or_else(|| {
+                        Error::InvalidArgument(format!("transfer target {target_name:?} is not in the agent tree"))
+                    })?;
+                    let mut events = target.run(ctx.with_agent(target.clone()));
+                    while let Some(event) = events.next().await {
+                        let mut event = event?;
+                        if event.author.is_empty() {
+                            event.author = target.name().to_owned();
+                        }
+                        yield event;
+                    }
+                    return;
+                }
             }
 
             match last {
@@ -78,7 +95,13 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
     })
 }
 
-async fn build_request(agent: &LlmInner, ctx: &InvocationContext) -> Result<LlmRequest> {
+/// The request for the next model call, and the tools available in this step
+/// (the agent's tools plus `transfer_to_agent` when there are transfer
+/// targets).
+async fn build_request(
+    agent: &LlmInner,
+    ctx: &InvocationContext,
+) -> Result<(LlmRequest, Vec<Arc<dyn Tool>>)> {
     let instruction = match &agent.instruction {
         None => None,
         Some(Instruction::Template(t)) => {
@@ -89,14 +112,29 @@ async fn build_request(agent: &LlmInner, ctx: &InvocationContext) -> Result<LlmR
     let contents = ctx.with_session(|s| {
         build_contents(&s.events, &agent.name, ctx.branch(), agent.include_contents)
     });
-    let mut request = LlmRequest::new(contents);
-    if let Some(text) = instruction.filter(|t| !t.is_empty()) {
-        request = request.with_system_instruction(text);
+    let mut instruction = instruction.unwrap_or_default();
+    let mut tools = agent.tools.clone();
+
+    let targets = transfer_targets(ctx.root_agent(), ctx.agent());
+    if !targets.is_empty() && !agent.tools.iter().any(|t| t.name() == TRANSFER_TOOL) {
+        let parent = find_parent(ctx.root_agent(), &agent.name)
+            .filter(|p| targets.iter().any(|t| t.name() == p.name()))
+            .map(|p| p.name().to_owned());
+        if !instruction.is_empty() {
+            instruction.push_str("\n\n");
+        }
+        instruction.push_str(&transfer::instructions(&targets, parent.as_deref()));
+        tools.push(Arc::new(TransferToAgentTool::new(&targets)));
     }
-    request.tools = agent.tools.iter().map(|t| t.declaration()).collect();
+
+    let mut request = LlmRequest::new(contents);
+    if !instruction.is_empty() {
+        request = request.with_system_instruction(instruction);
+    }
+    request.tools = tools.iter().map(|t| t.declaration()).collect();
     request.config = agent.config.clone();
     request.stream = ctx.run_config().streaming_mode == StreamingMode::Sse;
-    Ok(request)
+    Ok((request, tools))
 }
 
 async fn before_model(
@@ -167,10 +205,16 @@ fn save_output_key(agent: &LlmInner, event: &mut Event) {
 /// responses in call order and the tools' actions merged.
 async fn execute_tools(
     agent: &LlmInner,
+    tools: &[Arc<dyn Tool>],
     ctx: &InvocationContext,
     calls: Vec<FunctionCall>,
 ) -> Result<Event> {
-    let results = join_all(calls.into_iter().map(|call| execute_tool(agent, ctx, call))).await;
+    let results = join_all(
+        calls
+            .into_iter()
+            .map(|call| execute_tool(agent, tools, ctx, call)),
+    )
+    .await;
     let mut parts = Vec::with_capacity(results.len());
     let mut actions = EventActions::default();
     for result in results {
@@ -187,6 +231,7 @@ async fn execute_tools(
 
 async fn execute_tool(
     agent: &LlmInner,
+    tools: &[Arc<dyn Tool>],
     ctx: &InvocationContext,
     call: FunctionCall,
 ) -> Result<(FunctionResponse, EventActions)> {
@@ -205,8 +250,8 @@ async fn execute_tool(
         (response, tool_ctx.take_actions())
     };
 
-    let Some(tool) = agent.tools.iter().find(|t| t.name() == info.name) else {
-        let available: Vec<&str> = agent.tools.iter().map(|t| t.name()).collect();
+    let Some(tool) = tools.iter().find(|t| t.name() == info.name) else {
+        let available: Vec<&str> = tools.iter().map(|t| t.name()).collect();
         let message = format!(
             "Invoking `{}()` failed as no tool with that name is available. The tools you can call are: {}. You could retry, but it is IMPORTANT that you only call a tool from that list.",
             info.name,

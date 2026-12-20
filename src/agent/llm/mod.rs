@@ -3,6 +3,7 @@
 mod contents;
 mod flow;
 mod instructions;
+mod transfer;
 
 use std::fmt;
 use std::future::Future;
@@ -15,7 +16,7 @@ pub use contents::IncludeContents;
 
 use super::{
     Agent, AgentCallback, CallbackContext, EventStream, InvocationContext, ToolContext,
-    agent_callback, validate_agent_name, with_agent_callbacks,
+    TransferPolicy, agent_callback, validate_agent_name, validate_agent_tree, with_agent_callbacks,
 };
 use crate::model::{GenerateConfig, LlmRequest, LlmResponse, Model};
 use crate::tool::Tool;
@@ -76,6 +77,8 @@ struct LlmInner {
     model: Arc<dyn Model>,
     instruction: Option<Instruction>,
     tools: Vec<Arc<dyn Tool>>,
+    sub_agents: Vec<Arc<dyn Agent>>,
+    transfer_policy: TransferPolicy,
     config: GenerateConfig,
     include_contents: IncludeContents,
     output_key: Option<String>,
@@ -144,6 +147,8 @@ impl LlmAgent {
             model: None,
             instruction: None,
             tools: Vec::new(),
+            sub_agents: Vec::new(),
+            transfer_policy: TransferPolicy::default(),
             config: GenerateConfig::default(),
             include_contents: IncludeContents::Default,
             output_key: None,
@@ -166,6 +171,14 @@ impl Agent for LlmAgent {
         &self.inner.description
     }
 
+    fn sub_agents(&self) -> &[Arc<dyn Agent>] {
+        &self.inner.sub_agents
+    }
+
+    fn transfer_policy(&self) -> Option<TransferPolicy> {
+        Some(self.inner.transfer_policy)
+    }
+
     fn run(&self, ctx: InvocationContext) -> EventStream {
         let inner = self.inner.clone();
         with_agent_callbacks(
@@ -185,6 +198,8 @@ pub struct LlmAgentBuilder {
     model: Option<Arc<dyn Model>>,
     instruction: Option<Instruction>,
     tools: Vec<Arc<dyn Tool>>,
+    sub_agents: Vec<Arc<dyn Agent>>,
+    transfer_policy: TransferPolicy,
     config: GenerateConfig,
     include_contents: IncludeContents,
     output_key: Option<String>,
@@ -251,6 +266,37 @@ impl LlmAgentBuilder {
     /// Adds a tool shared with other agents.
     pub fn shared_tool(mut self, tool: Arc<dyn Tool>) -> Self {
         self.tools.push(tool);
+        self
+    }
+
+    /// Adds a sub-agent the model can transfer control to.
+    ///
+    /// An agent with transfer targets (its sub-agents, and its parent and
+    /// peers when the parent is an LLM agent) gets a `transfer_to_agent`
+    /// tool and instructions listing the targets' names and descriptions.
+    /// When the model calls it, the target agent takes over the rest of the
+    /// turn, and later turns go to it while it can still transfer back.
+    pub fn sub_agent(self, agent: impl Agent) -> Self {
+        self.shared_sub_agent(Arc::new(agent))
+    }
+
+    /// Adds a sub-agent that is already shared.
+    pub fn shared_sub_agent(mut self, agent: Arc<dyn Agent>) -> Self {
+        self.sub_agents.push(agent);
+        self
+    }
+
+    /// Prevents transferring control back to the parent agent. Such an agent
+    /// keeps control only for the turn it was transferred to; the next turn
+    /// starts again from an ancestor.
+    pub fn disallow_transfer_to_parent(mut self, disallow: bool) -> Self {
+        self.transfer_policy.allow_transfer_to_parent = !disallow;
+        self
+    }
+
+    /// Prevents transferring control to the parent's other sub-agents.
+    pub fn disallow_transfer_to_peers(mut self, disallow: bool) -> Self {
+        self.transfer_policy.allow_transfer_to_peers = !disallow;
         self
     }
 
@@ -343,8 +389,8 @@ impl LlmAgentBuilder {
         self
     }
 
-    /// Builds the agent. Fails if the name is invalid, no model was set, or
-    /// two tools share a name.
+    /// Builds the agent. Fails if the name is invalid, no model was set, two
+    /// tools share a name, or two agents in the tree share a name.
     pub fn build(self) -> Result<LlmAgent> {
         validate_agent_name(&self.name)?;
         let model = self
@@ -360,13 +406,15 @@ impl LlmAgentBuilder {
                 )));
             }
         }
-        Ok(LlmAgent {
+        let agent = LlmAgent {
             inner: Arc::new(LlmInner {
                 name: self.name,
                 description: self.description,
                 model,
                 instruction: self.instruction,
                 tools: self.tools,
+                sub_agents: self.sub_agents,
+                transfer_policy: self.transfer_policy,
                 config: self.config,
                 include_contents: self.include_contents,
                 output_key: self.output_key,
@@ -377,6 +425,8 @@ impl LlmAgentBuilder {
                 before_tool: self.before_tool,
                 after_tool: self.after_tool,
             }),
-        })
+        };
+        validate_agent_tree(&agent)?;
+        Ok(agent)
     }
 }
