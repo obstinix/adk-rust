@@ -126,6 +126,7 @@ nav:
   - Tools:
       - tools/index.md
       - Function tools: tools/function-tools.md
+      - Approval and long-running tools: tools/confirmation.md
       - MCP tools: tools/mcp.md
       - Built-in tools: tools/built-in-tools.md
   - Models:

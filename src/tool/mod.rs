@@ -7,6 +7,27 @@
 //! models access to artifacts and memory.
 //! Implement [`Tool`] directly for full control over the declaration.
 //!
+//! # Asking first
+//!
+//! A tool that [requires confirmation](FunctionTool::require_confirmation)
+//! does not run when the model calls it. The turn ends with an event whose
+//! [`confirmation_requests`](crate::session::Event::confirmation_requests)
+//! say what is about to happen; the user's next message carries the answer
+//! ([`ConfirmationRequest::approve`] or [`reject`](ConfirmationRequest::reject))
+//! and the agent goes on from there. Because the request is stored in the
+//! session, the answer may come much later, or in another process.
+//! [`LlmAgentBuilder::confirm_tools`](crate::agent::LlmAgentBuilder::confirm_tools)
+//! applies one rule to every tool of an agent.
+//!
+//! # Long-running tools
+//!
+//! A [long-running](FunctionTool::long_running) tool starts work that ends
+//! after the turn does. It returns a first status, or nothing. When the
+//! work is done, send the result as a function response with the call's id
+//! in a user message, and the agent that made the call picks it up.
+//!
+//! # Errors
+//!
 //! When a tool returns `Err`, the error text is sent back to the model as the
 //! function response `{"error": "..."}` so it can recover (for example, by
 //! retrying with different arguments); the run continues. A result that is
@@ -14,6 +35,7 @@
 
 mod agent_tool;
 mod artifacts;
+mod confirmation;
 mod exit_loop;
 mod function;
 mod memory;
@@ -26,6 +48,8 @@ use serde_json::Value;
 pub use crate::agent::{CallbackContext, ToolContext};
 pub use agent_tool::AgentTool;
 pub use artifacts::LoadArtifactsTool;
+pub use confirmation::{ConfirmationRequest, REQUEST_CONFIRMATION_FUNCTION, ToolConfirmation};
+pub(crate) use confirmation::{is_confirmation_part, pending as pending_confirmations};
 pub use exit_loop::ExitLoopTool;
 pub use function::FunctionTool;
 pub use memory::{LoadMemoryTool, PreloadMemoryTool};
@@ -53,6 +77,25 @@ pub trait Tool: Send + Sync + 'static {
     /// return `false`, so the model cannot call them.
     fn is_declared(&self) -> bool {
         true
+    }
+
+    /// Whether the tool starts work that finishes after the turn (default:
+    /// no). Its calls are listed in
+    /// [`Event::long_running_tool_ids`](crate::session::Event::long_running_tool_ids),
+    /// and a result of `null` or `{}` means "no answer yet".
+    fn is_long_running(&self) -> bool {
+        false
+    }
+
+    /// Whether the user must agree before the tool runs with `args`
+    /// (default: no). A call the user rejects never runs.
+    fn requires_confirmation<'a>(
+        &'a self,
+        ctx: &'a ToolContext,
+        args: &'a JsonObject,
+    ) -> BoxFuture<'a, Result<bool>> {
+        let _ = (ctx, args);
+        Box::pin(async { Ok(false) })
     }
 
     /// Adjusts each model request of an agent that has this tool, after the

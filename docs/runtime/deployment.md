@@ -27,8 +27,9 @@ service, for example as a container.
 - **MCP servers.** Stdio servers run as child processes with your
   privileges; run only servers you trust.
 
-## One turn per session at a time
+## Several processes
 
-Turns for different sessions run independently. Two concurrent turns on the
-same session would interleave their events, so queue a session's messages
-in your application.
+A runner lets a session have [one turn at a
+time](index.md#one-turn-per-session-at-a-time), but it knows only its own
+turns. If several processes share a database, send each session's messages to
+the same process, or lock the session yourself.

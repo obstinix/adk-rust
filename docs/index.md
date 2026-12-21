@@ -258,11 +258,11 @@ hide:
 </div>
 <table class="compat">
 <tbody>
-<tr><th scope="row"><span class="status status--same">Same as ADK</span></th><td>The runner loop and events, state scopes, LLM agents and callbacks, workflow agents and transfer, graph routing, joins and retries</td></tr>
+<tr><th scope="row"><span class="status status--same">Same as ADK</span></th><td>The runner loop and events, state scopes, LLM agents and callbacks, tool approval, workflow agents and transfer, graph routing, joins and retries</td></tr>
 <tr><th scope="row"><span class="status status--adapted">Adapted for Rust</span></th><td>Builders, async streams and <code>Result</code>; the Gemini client; tracing spans named after the OpenTelemetry GenAI conventions</td></tr>
 <tr><th scope="row"><span class="status status--extension">Added</span></th><td>OpenAI-compatible and Claude clients; dropping a turn's stream cancels it</td></tr>
 <tr><th scope="row"><span class="status status--partial">Partial</span></th><td>Human input in graphs, compaction, MCP (tools only), A2A (no push notifications), evaluation (two metrics)</td></tr>
-<tr><th scope="row"><span class="status status--missing">Not yet</span></th><td>Long-running tools, tool confirmation, live audio, code executors, nested workflows</td></tr>
+<tr><th scope="row"><span class="status status--missing">Not yet</span></th><td>Live audio, code executors, nested workflows</td></tr>
 </tbody>
 </table>
 <p class="more"><a href="reference/compatibility/">The compatibility report</a></p>

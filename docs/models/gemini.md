@@ -40,6 +40,7 @@ Cloud. To supply tokens another way, use `Gemini::builder(model).vertex(project,
 | `access_token_source(source)` | Where Vertex AI tokens come from. |
 | `base_url(url)`, `api_version(v)` | Another endpoint or API version. |
 | `timeout(d)` | A timeout for each whole request, including a stream. |
+| `retry(policy)` | When to send a failed request again; see [retries](index.md#retries). |
 | `http_client(client)` | A preconfigured `reqwest` client. |
 
 ## Notes
@@ -47,5 +48,4 @@ Cloud. To supply tokens another way, use `Gemini::builder(model).vertex(project,
 - Function declarations are sent as `parametersJsonSchema`, as ADK Go does.
 - Thought parts are returned when `thinking_config.include_thoughts` is set.
 
-Not supported yet: retries, context caching, and streamed function-call
-arguments.
+Not supported yet: context caching and streamed function-call arguments.

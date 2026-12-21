@@ -10,8 +10,8 @@ use futures::StreamExt;
 use futures::stream::select_all;
 
 use super::{
-    Agent, AgentCallback, CallbackContext, EventStream, InvocationContext, agent_callback,
-    validate_agent_name, validate_agent_tree, with_agent_callbacks,
+    Agent, AgentCallback, CallbackContext, EventStream, InvocationContext, OpenCalls,
+    agent_callback, validate_agent_name, validate_agent_tree, with_agent_callbacks,
 };
 use crate::Result;
 use crate::types::Content;
@@ -175,6 +175,10 @@ impl Agent for SequentialAgent {
         &self.parts.sub_agents
     }
 
+    fn resumes_sub_agents(&self) -> bool {
+        true
+    }
+
     fn run(&self, ctx: InvocationContext) -> EventStream {
         let parts = self.parts.clone();
         with_agent_callbacks(
@@ -183,13 +187,21 @@ impl Agent for SequentialAgent {
             parts.after_agent.clone(),
             move |ctx| {
                 Box::pin(try_stream! {
-                    for sub in &parts.sub_agents {
+                    let start = parts.sub_agents.iter().position(|s| ctx.resumes(s)).unwrap_or(0);
+                    for (i, sub) in parts.sub_agents.iter().enumerate().skip(start) {
                         if ctx.is_ended() {
                             break;
                         }
+                        let ctx = if i == start { ctx.clone() } else { ctx.resuming(Vec::new()) };
+                        let mut waiting = OpenCalls::default();
                         let mut events = run_sub(sub, ctx.with_agent(sub.clone()));
                         while let Some(event) = events.next().await {
-                            yield event?;
+                            let event = event?;
+                            waiting.observe(&event);
+                            yield event;
+                        }
+                        if !waiting.is_empty() {
+                            break;
                         }
                     }
                 })
@@ -279,6 +291,10 @@ impl Agent for ParallelAgent {
         &self.parts.sub_agents
     }
 
+    fn resumes_sub_agents(&self) -> bool {
+        true
+    }
+
     fn run(&self, ctx: InvocationContext) -> EventStream {
         let parts = self.parts.clone();
         with_agent_callbacks(
@@ -288,7 +304,9 @@ impl Agent for ParallelAgent {
             move |ctx| {
                 Box::pin(try_stream! {
                     let direct: HashSet<String> = parts.sub_agents.iter().map(|a| a.name().to_owned()).collect();
-                    let branches = parts.sub_agents.iter().map(|sub| {
+                    let resumes = parts.sub_agents.iter().any(|s| ctx.resumes(s));
+                    let running = parts.sub_agents.iter().filter(|s| !resumes || ctx.resumes(s));
+                    let branches = running.map(|sub| {
                         let branch = sub_branch(ctx.branch(), &format!("{}.{}", parts.name, sub.name()));
                         run_sub(sub, ctx.with_agent(sub.clone()).with_branch(branch))
                     });
@@ -347,6 +365,10 @@ impl ParallelAgentBuilder {
 /// Without `max_iterations` the loop only ends by escalation, so give LLM
 /// sub-agents a way to escalate. The invocation-wide model-call limit
 /// ([`RunConfig::max_llm_calls`](super::RunConfig)) still applies.
+///
+/// The loop also stops when a sub-agent waits for the user, and continues
+/// from that sub-agent once the user has answered. Passes are then counted
+/// from the start again.
 #[derive(Clone)]
 pub struct LoopAgent {
     parts: Arc<Parts>,
@@ -382,6 +404,10 @@ impl Agent for LoopAgent {
         &self.parts.sub_agents
     }
 
+    fn resumes_sub_agents(&self) -> bool {
+        true
+    }
+
     fn run(&self, ctx: InvocationContext) -> EventStream {
         let parts = self.parts.clone();
         let max_iterations = self.max_iterations;
@@ -394,23 +420,29 @@ impl Agent for LoopAgent {
                     if parts.sub_agents.is_empty() {
                         return;
                     }
+                    let mut start = parts.sub_agents.iter().position(|s| ctx.resumes(s)).unwrap_or(0);
+                    let mut ctx = ctx;
                     let mut iteration: u32 = 0;
                     'passes: while max_iterations.is_none_or(|m| iteration < m) {
-                        for sub in &parts.sub_agents {
+                        for sub in parts.sub_agents.iter().skip(start) {
                             if ctx.is_ended() {
                                 break 'passes;
                             }
                             let mut escalated = false;
+                            let mut waiting = OpenCalls::default();
                             let mut events = run_sub(sub, ctx.with_agent(sub.clone()));
                             while let Some(event) = events.next().await {
                                 let event = event?;
                                 escalated |= event.actions.escalate;
+                                waiting.observe(&event);
                                 yield event;
                             }
-                            if escalated {
+                            if escalated || !waiting.is_empty() {
                                 break 'passes;
                             }
+                            ctx = ctx.resuming(Vec::new());
                         }
+                        start = 0;
                         iteration += 1;
                     }
                 })

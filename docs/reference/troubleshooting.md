@@ -42,8 +42,13 @@
 : The model name is wrong or not available to your key or region.
 
 **`Gemini API error (HTTP 429 ...)`**
-: Rate limited. The Gemini and OpenAI-compatible clients do not retry; retry
-  the turn with a backoff, or wrap the model in your own retrying `Model`.
+: Rate limited, and [retries](../models/index.md#retries) did not help or the
+  provider asked for a longer wait than the policy's `max_delay`. Raise it, or
+  run the turn again later.
+
+**`session "..." is busy with another turn`**
+: A second message arrived before the first turn ended. See [one turn at a
+  time](../runtime/index.md#one-turn-per-session-at-a-time).
 
 **`model returned an error: SAFETY`**
 : The provider blocked the response. `Runner::ask` reports it as
@@ -56,8 +61,8 @@
 ## Graph workflows
 
 **`workflow "..." is waiting for input on request(s) ...; the reply answers none of them`**
-: The workflow is paused on more than one request, or the reply was a
-  function response with an unknown id. Answer each request with a function
+: The workflow is paused on more than one request, or the reply
+  answers a request that is already closed. Answer each request with a function
   response whose id is the request's interrupt id.
 
 **`node "..." failed: workflow error: node produced more than one output`**

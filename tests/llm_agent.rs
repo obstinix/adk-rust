@@ -116,13 +116,16 @@ async fn tool_call_then_final_answer() {
     assert_eq!(events[1].actions.state_delta["last_city"], "Paris");
     assert!(events[2].is_final_response());
 
-    // The second model call saw the call and its result, without generated ids.
+    // The second model call saw the call and its result, paired by id.
     let second = &model.requests()[1];
     assert_eq!(second.contents.len(), 3);
-    assert_eq!(second.contents[1].function_calls().next().unwrap().id, None);
+    assert_eq!(
+        second.contents[1].function_calls().next().unwrap().id,
+        Some(call_id.clone())
+    );
     assert_eq!(
         second.contents[2].function_responses().next().unwrap().id,
-        None
+        Some(call_id)
     );
     assert_eq!(second.tools[0].name, "get_weather");
 

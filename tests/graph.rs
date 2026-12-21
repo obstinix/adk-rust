@@ -746,7 +746,7 @@ async fn a_reply_that_answers_nothing_fails_and_keeps_the_pause() {
         .await
         .unwrap_err();
     assert!(
-        matches!(err, Error::Workflow(ref m) if m.contains("ok-1")),
+        matches!(err, Error::InvalidArgument(ref m) if m.contains("wrong-id")),
         "{err}"
     );
     assert!(saved_state(&runner, "wf").await.is_some());

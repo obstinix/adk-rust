@@ -1,5 +1,6 @@
 //! [`LlmAgent`]: an agent driven by a language model.
 
+mod confirm;
 mod contents;
 mod flow;
 mod instructions;
@@ -12,6 +13,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use serde_json::Value;
 
+#[cfg(feature = "gemini")]
+pub(crate) use contents::GENERATED_CALL_ID_PREFIX;
 pub use contents::IncludeContents;
 
 use super::{
@@ -58,6 +61,7 @@ pub struct ToolCall {
     pub args: JsonObject,
 }
 
+type ConfirmToolsFn = dyn Fn(&ToolCall) -> bool + Send + Sync;
 type InstructionFn = dyn Fn(InvocationContext) -> BoxFuture<'static, Result<String>> + Send + Sync;
 type BeforeModelFn =
     dyn Fn(CallbackContext, LlmRequest) -> BoxFuture<'static, Result<BeforeModel>> + Send + Sync;
@@ -86,6 +90,7 @@ struct LlmInner {
     config: GenerateConfig,
     include_contents: IncludeContents,
     output_key: Option<String>,
+    confirm_tools: Option<Arc<ConfirmToolsFn>>,
     before_agent: Vec<AgentCallback>,
     after_agent: Vec<AgentCallback>,
     before_model: Vec<Arc<BeforeModelFn>>,
@@ -157,6 +162,7 @@ impl LlmAgent {
             config: GenerateConfig::default(),
             include_contents: IncludeContents::Default,
             output_key: None,
+            confirm_tools: None,
             before_agent: Vec::new(),
             after_agent: Vec::new(),
             before_model: Vec::new(),
@@ -209,6 +215,7 @@ pub struct LlmAgentBuilder {
     config: GenerateConfig,
     include_contents: IncludeContents,
     output_key: Option<String>,
+    confirm_tools: Option<Arc<ConfirmToolsFn>>,
     before_agent: Vec<AgentCallback>,
     after_agent: Vec<AgentCallback>,
     before_model: Vec<Arc<BeforeModelFn>>,
@@ -337,6 +344,15 @@ impl LlmAgentBuilder {
         self
     }
 
+    /// Asks the user before the tool calls for which `f` returns `true`,
+    /// whichever tool they are for: function tools, MCP tools, agents. This
+    /// is in addition to what the tools ask for themselves; see
+    /// [asking first](crate::tool#asking-first).
+    pub fn confirm_tools(mut self, f: impl Fn(&ToolCall) -> bool + Send + Sync + 'static) -> Self {
+        self.confirm_tools = Some(Arc::new(f));
+        self
+    }
+
     /// Runs before the agent. Returning content skips the agent, uses the
     /// content as its reply and ends the invocation.
     pub fn before_agent<F, Fut>(mut self, f: F) -> Self
@@ -437,6 +453,7 @@ impl LlmAgentBuilder {
                 config: self.config,
                 include_contents: self.include_contents,
                 output_key: self.output_key,
+                confirm_tools: self.confirm_tools,
                 before_agent: self.before_agent,
                 after_agent: self.after_agent,
                 before_model: self.before_model,

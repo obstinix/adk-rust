@@ -6,8 +6,9 @@
 //! the `x-goog-api-key` header, never in the URL; Vertex AI requests send
 //! `Authorization: Bearer <token>` from an [`AccessTokenSource`].
 //!
-//! Not yet supported: retries, context caching, and streamed function-call
-//! arguments.
+//! Requests that fail in passing are retried ([`GeminiBuilder::retry`]).
+//!
+//! Not yet supported: context caching and streamed function-call arguments.
 
 use std::fmt;
 use std::sync::Arc;
@@ -19,13 +20,14 @@ use futures::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::http::{Secret, StreamHandler, body_excerpt, read_limited, sse_stream, transport};
+use super::http::{Http, Secret, StreamHandler, body_excerpt, read_limited, sse_stream};
 use super::sse::DEFAULT_MAX_EVENT_BYTES;
 use super::{
     FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, StreamAggregator,
     UsageMetadata,
 };
-use crate::types::{Content, null_as_default};
+use crate::retry::RetryPolicy;
+use crate::types::{Content, PartData, null_as_default};
 use crate::{Error, Result};
 
 const PROVIDER: &str = "gemini";
@@ -111,7 +113,7 @@ struct Inner {
     base_url: String,
     api_version: String,
     vertex: Option<VertexLocation>,
-    http: reqwest::Client,
+    http: Http,
     max_event_bytes: usize,
 }
 
@@ -189,6 +191,7 @@ pub struct GeminiBuilder {
     vertex: Option<VertexLocation>,
     timeout: Option<Duration>,
     http: Option<reqwest::Client>,
+    retry: Option<RetryPolicy>,
     max_event_bytes: usize,
 }
 
@@ -203,6 +206,7 @@ impl GeminiBuilder {
             vertex: None,
             timeout: None,
             http: None,
+            retry: None,
             max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
         }
     }
@@ -250,6 +254,19 @@ impl GeminiBuilder {
     /// Ignored when [`http_client`](Self::http_client) is given.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
+        self
+    }
+
+    /// When to send a failed request again. By default up to two retries,
+    /// after about 0.5 s and 1 s, of errors that
+    /// [may pass](Error::is_transient). A wait the server asks for
+    /// (`retry-after`) is used instead, unless it is longer than the
+    /// policy's [`max_delay`](RetryPolicy::max_delay). A response that has
+    /// begun to arrive is never requested again.
+    ///
+    /// [`RetryPolicy::none`] turns retries off.
+    pub fn retry(mut self, policy: RetryPolicy) -> Self {
+        self.retry = Some(policy);
         self
     }
 
@@ -304,7 +321,7 @@ impl GeminiBuilder {
             .api_version
             .unwrap_or_else(|| default_version.to_owned());
         let model = normalize_model_name(&self.model)?;
-        let http = super::http::client(self.http, self.timeout)?;
+        let http = Http::new(self.http, self.timeout, self.retry, api_error)?;
         Ok(Gemini {
             inner: Arc::new(Inner {
                 model,
@@ -377,23 +394,12 @@ impl Inner {
         };
         let url = format!("{}/{}/{resource}:{method}", self.base_url, self.api_version);
         let body = serde_json::to_vec(&request_body(req)?)?;
-        let request = self
-            .http
-            .post(url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body);
+        let request = self.http.post(url).body(body);
         let request = match &self.auth {
             Auth::ApiKey(key) => request.header("x-goog-api-key", &key.0),
             Auth::Token(source) => request.bearer_auth(source.access_token().await?),
         };
-        let response = request.send().await.map_err(transport)?;
-        if response.status().is_success() {
-            Ok(response)
-        } else {
-            let status = response.status().as_u16();
-            let body = read_limited(response, 64 * 1024).await.unwrap_or_default();
-            Err(api_error(status, &body))
-        }
+        self.http.send(request).await
     }
 
     async fn generate_once(&self, req: LlmRequest) -> Result<LlmResponse> {
@@ -435,10 +441,31 @@ fn api_error(status: u16, body: &[u8]) -> Error {
     }
 }
 
+/// `content` without the function call ids adkit made up. Gemini pairs calls
+/// and responses by position when it gave no id itself.
+fn without_generated_ids(content: &Content) -> Content {
+    let mut content = content.clone();
+    for part in &mut content.parts {
+        let id = match &mut part.data {
+            PartData::FunctionCall(c) => &mut c.id,
+            PartData::FunctionResponse(r) => &mut r.id,
+            _ => continue,
+        };
+        if id
+            .as_deref()
+            .is_some_and(|i| i.starts_with(crate::agent::GENERATED_CALL_ID_PREFIX))
+        {
+            *id = None;
+        }
+    }
+    content
+}
+
 /// The JSON body of a `generateContent` request.
 fn request_body(req: &LlmRequest) -> Result<Value> {
     let mut body = Map::new();
-    body.insert("contents".into(), serde_json::to_value(&req.contents)?);
+    let contents: Vec<Content> = req.contents.iter().map(without_generated_ids).collect();
+    body.insert("contents".into(), serde_json::to_value(contents)?);
     if let Some(si) = &req.system_instruction {
         body.insert("systemInstruction".into(), serde_json::to_value(si)?);
     }
@@ -588,6 +615,17 @@ mod tests {
         for bad in ["", "models/", "a/b", "x?alt=1", "../v1/x", "a b", "a#b"] {
             assert!(normalize_model_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_ids_from_gemini_are_sent_back() {
+        use crate::types::{FunctionCall, JsonObject, Part, Role};
+        let call = |id| Part::function_call(FunctionCall::new("f", JsonObject::new()).with_id(id));
+        let request = LlmRequest::new([Content::new(Role::Model, [call("adk-1"), call("g-1")])]);
+        let body = request_body(&request).unwrap();
+        let parts = &body["contents"][0]["parts"];
+        assert_eq!(parts[0]["functionCall"].get("id"), None);
+        assert_eq!(parts[1]["functionCall"]["id"], "g-1");
     }
 
     #[test]

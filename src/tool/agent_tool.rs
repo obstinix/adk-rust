@@ -8,12 +8,12 @@ use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 use super::{Tool, ToolContext};
-use crate::Result;
 use crate::agent::{Agent, RunConfig};
 use crate::model::FunctionDeclaration;
 use crate::runner::Runner;
 use crate::session::{InMemorySessionService, StateDelta, StateScope};
 use crate::types::{Content, JsonObject, PartData};
+use crate::{Error, Result};
 
 /// Wraps an agent as a tool: the model calls it with a `request` string, the
 /// agent runs to completion, and its final reply comes back as the tool
@@ -153,6 +153,14 @@ impl Tool for AgentTool {
             let mut last_error: Option<String> = None;
             while let Some(event) = events.next().await {
                 let event = event?;
+                if !event.actions.requested_tool_confirmations.is_empty() {
+                    // The nested session ends with this call, so an answer
+                    // would have nowhere to go.
+                    return Err(Error::Configuration(format!(
+                        "agent {:?} asked the user to confirm a tool call, which an agent called as a tool cannot do; make it a sub-agent",
+                        self.agent.name()
+                    )));
+                }
                 for (k, v) in &event.actions.state_delta {
                     ctx.set_state(k.clone(), v.clone());
                 }

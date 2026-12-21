@@ -394,3 +394,105 @@ fn vertex_configuration_is_validated() {
     let dbg = format!("{:?}", StaticToken::new("ya29.secret"));
     assert!(!dbg.contains("ya29.secret"), "{dbg}");
 }
+
+// ---- retries ----------------------------------------------------------------
+
+fn retrying(server: &MockServer) -> Gemini {
+    Gemini::builder("gemini-2.5-flash")
+        .api_key(KEY)
+        .base_url(server.uri())
+        .retry(
+            adkit::model::RetryPolicy::new()
+                .max_attempts(3)
+                .initial_delay(Duration::from_millis(5))
+                .max_delay(Duration::from_millis(500)),
+        )
+        .build()
+        .unwrap()
+}
+
+fn failure(status: u16) -> ResponseTemplate {
+    ResponseTemplate::new(status).set_body_json(json!({"error": {"message": "no", "code": status}}))
+}
+
+async fn attempts(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn an_overloaded_server_is_asked_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(failure(503))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(sse(&[
+            json!({"candidates": [{"content": {"role": "model", "parts": [{"text": "Hi"}]}, "finishReason": "STOP"}]}),
+        ]))
+        .mount(&server)
+        .await;
+    let mut request = LlmRequest::new([Content::user("hi")]);
+    request.stream = true;
+    let out = collect(&retrying(&server), request).await;
+    assert_eq!(out.last().unwrap().as_ref().unwrap().text_content(), "Hi");
+    assert_eq!(attempts(&server).await, 3);
+}
+
+#[tokio::test]
+async fn retries_end_and_hopeless_requests_are_not_repeated() {
+    for (status, expected) in [(500, 3), (400, 1), (401, 1)] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(failure(status))
+            .mount(&server)
+            .await;
+        let out = collect(&retrying(&server), LlmRequest::new([Content::user("hi")])).await;
+        assert!(
+            matches!(&out[..], [Err(Error::Api { status: s, .. })] if *s == status),
+            "{out:?}"
+        );
+        assert_eq!(attempts(&server).await, expected, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn the_wait_the_server_asks_for_is_kept() {
+    // Short enough: waits that long. Too long: gives up at once.
+    let info = |delay: &str| {
+        json!({"error": {"code": 429, "message": "quota", "details": [
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}
+        ]}})
+    };
+    let cases = [
+        (
+            ResponseTemplate::new(429)
+                .insert_header("retry-after-ms", "150")
+                .set_body_json(json!({})),
+            3,
+        ),
+        (ResponseTemplate::new(429).set_body_json(info("0.15s")), 3),
+        (
+            ResponseTemplate::new(429)
+                .insert_header("retry-after", "60")
+                .set_body_json(json!({})),
+            1,
+        ),
+        (ResponseTemplate::new(429).set_body_json(info("37s")), 1),
+    ];
+    for (response, expected) in cases {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+        let start = std::time::Instant::now();
+        let out = collect(&retrying(&server), LlmRequest::new([Content::user("hi")])).await;
+        assert!(out[0].is_err());
+        assert_eq!(attempts(&server).await, expected);
+        if expected > 1 {
+            assert!(start.elapsed() >= Duration::from_millis(300));
+        }
+    }
+}

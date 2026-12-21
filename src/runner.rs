@@ -7,12 +7,12 @@ use std::sync::Arc;
 use async_stream::try_stream;
 use futures::StreamExt;
 
-use crate::agent::Services;
 use crate::agent::run_traced;
-use crate::agent::tree::agent_to_run;
+use crate::agent::tree::{agent_to_resume, agent_to_run};
 use crate::agent::{
     Agent, EventStream, InvocationContext, RunConfig, SessionHandle, validate_agent_tree,
 };
+use crate::agent::{OpenCalls, Services};
 use crate::artifact::ArtifactService;
 use crate::memory::MemoryService;
 use crate::platform::Platform;
@@ -22,6 +22,7 @@ use crate::session::{
     SessionService, StateDelta,
 };
 use crate::telemetry;
+use crate::turns::Turns;
 use crate::types::{Content, Role};
 use crate::{Error, Result};
 
@@ -56,7 +57,8 @@ use crate::{Error, Result};
 /// # fn main() {}
 /// ```
 ///
-/// Do not run two invocations on the same session at the same time.
+/// A session has one turn at a time; see [`BusySession`] for what happens to
+/// a second one.
 #[derive(Clone)]
 pub struct Runner {
     app_name: String,
@@ -66,6 +68,25 @@ pub struct Runner {
     auto_create_session: bool,
     services: Services,
     compaction: Option<CompactionConfig>,
+    turns: Turns,
+    busy_session: BusySession,
+}
+
+/// What [`Runner::run`] does when a turn is still running in the session.
+///
+/// Two turns at once would each miss what the other adds to the history and
+/// overwrite its state. The runner and its clones know of each other's
+/// turns; separate runners, or processes, on the same storage do not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BusySession {
+    /// Fail with [`Error::SessionBusy`] and store nothing.
+    #[default]
+    Reject,
+    /// Wait for the turns before it, in order. A turn that is neither
+    /// finished nor dropped keeps the others waiting, so do not hold on to an
+    /// event stream while you wait for another turn of the same session.
+    Wait,
 }
 
 impl fmt::Debug for Runner {
@@ -96,6 +117,7 @@ impl Runner {
             artifacts: None,
             memory: None,
             compaction: None,
+            busy_session: BusySession::default(),
         }
     }
 
@@ -170,11 +192,29 @@ impl Runner {
         let span =
             telemetry::invocation_span(&this.app_name, &user_id, &session_id, &invocation_id);
         let events = try_stream! {
+            let key = SessionKey::new(&this.app_name, &user_id, session_id.trim());
+            let _turn = match this.busy_session {
+                BusySession::Wait => this.turns.begin(&key).await,
+                BusySession::Reject => {
+                    this.turns.try_begin(&key).ok_or_else(|| Error::SessionBusy {
+                        session_id: session_id.clone(),
+                    })?
+                }
+            };
             let session = this.load_session(&user_id, &session_id).await?;
             let handle = SessionHandle::new(session);
-            let agent_to_run = handle.read(|s| agent_to_run(&this.agent, &s.events));
+            let (agent_to_run, resuming) = handle.read(|s| {
+                agent_to_resume(&this.agent, &s.events, &message)
+                    .unwrap_or_else(|| (agent_to_run(&this.agent, &s.events), Vec::new()))
+            });
+            let unknown = message.function_responses().find_map(|r| r.id.as_ref());
+            if let Some(id) = unknown.filter(|_| resuming.is_empty()) {
+                Err(Error::InvalidArgument(format!(
+                    "the message answers function call {id:?}, which is not in this session"
+                )))?;
+            }
             let new_context = |message: &Content| {
-                InvocationContext::new(
+                let (ctx, done) = InvocationContext::new(
                     invocation_id.clone(),
                     handle.clone(),
                     this.agent.clone(),
@@ -183,7 +223,8 @@ impl Runner {
                     config.clone(),
                     this.platform.clone(),
                     this.services.clone(),
-                )
+                );
+                (ctx.resuming(resuming.clone()), done)
             };
 
             let mut message = message;
@@ -237,8 +278,9 @@ impl Runner {
     /// final response from an agent.
     ///
     /// Fails with [`Error::ModelError`] if that response is a model error
-    /// (for example, a safety block), and with [`Error::InvalidResponse`] if
-    /// no agent produced a final response.
+    /// (for example, a safety block), with [`Error::InputRequired`] if an
+    /// agent waits for the user instead of replying, and with
+    /// [`Error::InvalidResponse`] if no agent produced a final response.
     pub async fn ask(
         &self,
         user_id: impl Into<String>,
@@ -247,8 +289,10 @@ impl Runner {
     ) -> Result<String> {
         let mut events = self.run(user_id, session_id, Content::user(text));
         let mut last_final: Option<Event> = None;
+        let mut open = OpenCalls::default();
         while let Some(event) = events.next().await {
             let event = event?;
+            open.observe(&event);
             if event.author != "user"
                 && event.is_final_response()
                 && (event.content.is_some() || event.error_code.is_some())
@@ -259,6 +303,12 @@ impl Runner {
         let event = last_final
             .ok_or_else(|| Error::InvalidResponse("no agent produced a final response".into()))?;
         let text = event.text();
+        if text.is_empty() && !open.is_empty() {
+            return Err(Error::InputRequired {
+                agent: event.author,
+                requests: open.into_ids().into_iter().collect(),
+            });
+        }
         if let Some(code) = event.error_code.filter(|c| !c.is_empty()) {
             return Err(Error::ModelError {
                 code,
@@ -308,6 +358,7 @@ pub struct RunnerBuilder {
     artifacts: Option<Arc<dyn ArtifactService>>,
     memory: Option<Arc<dyn MemoryService>>,
     compaction: Option<CompactionConfig>,
+    busy_session: BusySession,
 }
 
 impl fmt::Debug for RunnerBuilder {
@@ -384,6 +435,13 @@ impl RunnerBuilder {
         self
     }
 
+    /// What happens to a turn that starts while another one is running in
+    /// its session (default: it fails).
+    pub fn busy_session(mut self, policy: BusySession) -> Self {
+        self.busy_session = policy;
+        self
+    }
+
     /// Builds the runner. Fails if `app_name` is empty or two agents in the
     /// tree share a name.
     pub fn build(self) -> Result<Runner> {
@@ -407,6 +465,8 @@ impl RunnerBuilder {
                 plugins: Plugins::new(self.plugins),
             },
             compaction: self.compaction,
+            turns: Turns::default(),
+            busy_session: self.busy_session,
         })
     }
 }

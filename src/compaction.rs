@@ -27,6 +27,7 @@
 //! summary would actually be shorter than what it replaces, and recovery of
 //! long-running tool calls whose response arrives after compaction.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -301,11 +302,18 @@ pub(crate) fn window(events: &[Event], interval: usize, overlap: usize) -> Vec<E
 }
 
 /// The length of the longest prefix of `events` that leaves no function
-/// call without its response.
+/// call without its response. A call that was cut short, with the user
+/// already on to something else, will never have one and does not count; a
+/// long-running call may still get one.
 fn self_contained_len(events: &[Event]) -> usize {
     let mut open: HashSet<&str> = HashSet::new();
+    let mut waiting: HashSet<&str> = HashSet::new();
     let mut safe = 0;
     for (i, e) in events.iter().enumerate() {
+        if e.author == "user" && e.function_responses().next().is_none() {
+            open.retain(|id| waiting.contains(id));
+        }
+        waiting.extend(e.long_running_tool_ids.iter().map(String::as_str));
         if let Some(content) = &e.content {
             for r in content.function_responses() {
                 if let Some(id) = &r.id {
@@ -317,6 +325,11 @@ fn self_contained_len(events: &[Event]) -> usize {
                     open.insert(id.as_str());
                 }
             }
+        }
+        // The response so far only stands in for the user's answer.
+        for id in e.actions.requested_tool_confirmations.keys() {
+            open.insert(id);
+            waiting.insert(id);
         }
         if open.is_empty() {
             safe = i + 1;
@@ -330,9 +343,9 @@ fn self_contained_len(events: &[Event]) -> usize {
 /// summary's range are dropped. A summary whose range is contained in
 /// another's is dropped too. Port of ADK Python's
 /// `_process_compaction_events`.
-pub(crate) fn apply(events: &[Event], agent_name: &str) -> Vec<Event> {
+pub(crate) fn apply<'a>(events: &'a [Event], agent_name: &str) -> Vec<Cow<'a, Event>> {
     if events.iter().all(|e| e.actions.compaction.is_none()) {
-        return events.to_vec();
+        return events.iter().map(Cow::Borrowed).collect();
     }
     // (index, start, end) of every summary, then keep those not contained
     // in another (identical ranges keep the latest).
@@ -376,7 +389,7 @@ pub(crate) fn apply(events: &[Event], agent_name: &str) -> Vec<Event> {
     }
     let covered = |t: f64| coverage.iter().any(|(s, e)| *s <= t && t <= *e);
 
-    let mut items: Vec<(f64, usize, Event)> = Vec::new();
+    let mut items: Vec<(f64, usize, Cow<'a, Event>)> = Vec::new();
     for (i, e) in events.iter().enumerate() {
         match &e.actions.compaction {
             Some(c) if kept.contains(&i) => {
@@ -389,11 +402,11 @@ pub(crate) fn apply(events: &[Event], agent_name: &str) -> Vec<Event> {
                 summary.timestamp = c.end_timestamp;
                 summary.content = Some(c.compacted_content.clone());
                 summary.actions = Default::default();
-                items.push((c.end_timestamp.as_secs_f64(), i, summary));
+                items.push((c.end_timestamp.as_secs_f64(), i, Cow::Owned(summary)));
             }
             Some(_) => {}
             None if covered(e.timestamp.as_secs_f64()) => {}
-            None => items.push((e.timestamp.as_secs_f64(), i, e.clone())),
+            None => items.push((e.timestamp.as_secs_f64(), i, Cow::Borrowed(e))),
         }
     }
     items.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -428,10 +441,16 @@ mod tests {
         e
     }
 
-    fn texts(events: &[Event]) -> Vec<String> {
+    fn texts<E: std::borrow::Borrow<Event>>(events: &[E]) -> Vec<String> {
         events
             .iter()
-            .map(|e| e.content.as_ref().map(Content::text).unwrap_or_default())
+            .map(|e| {
+                e.borrow()
+                    .content
+                    .as_ref()
+                    .map(Content::text)
+                    .unwrap_or_default()
+            })
             .collect()
     }
 
@@ -498,6 +517,44 @@ mod tests {
     }
 
     #[test]
+    fn a_window_ends_before_a_call_that_waits_for_the_user() {
+        let with_id = |part: fn(&str) -> Part, role| Content::new(role, [part("c1")]);
+        let call = |id: &str| Part::function_call(FunctionCall::new("f", Map::new()).with_id(id));
+        let answer =
+            |id: &str| Part::function_response(FunctionResponse::new("f", Map::new()).with_id(id));
+
+        let mut events = invocations(3);
+        events[1].content = Some(with_id(call, Role::Model));
+        assert_eq!(
+            self_contained_len(&events),
+            6,
+            "cut short: nobody answers it"
+        );
+
+        events[1].long_running_tool_ids.insert("c1".into());
+        assert_eq!(
+            self_contained_len(&events),
+            1,
+            "a long-running call may be answered"
+        );
+
+        events[1].long_running_tool_ids.clear();
+        let mut placeholder = at(11.5, "i1", "agent", "");
+        placeholder.content = Some(with_id(answer, Role::User));
+        placeholder
+            .actions
+            .requested_tool_confirmations
+            .insert("c1".into(), crate::tool::ToolConfirmation::default());
+        events.insert(2, placeholder);
+        assert_eq!(self_contained_len(&events), 1, "the user has not decided");
+
+        let mut result = at(32.0, "i3", "agent", "");
+        result.content = Some(with_id(answer, Role::User));
+        events.push(result);
+        assert_eq!(self_contained_len(&events), 8);
+    }
+
+    #[test]
     fn apply_replaces_covered_events_and_drops_contained_summaries() {
         let mut events = invocations(4);
         events.insert(4, summary(22.0, 10.0, 21.0, "s12"));
@@ -518,7 +575,9 @@ mod tests {
     #[test]
     fn apply_without_summaries_is_identity() {
         let events = invocations(2);
-        assert_eq!(apply(&events, "a"), events);
+        let out = apply(&events, "a");
+        assert!(out.iter().all(|e| matches!(e, Cow::Borrowed(_))));
+        assert_eq!(out.len(), events.len());
     }
 
     #[test]

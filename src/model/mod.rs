@@ -32,6 +32,8 @@ pub use aggregator::StreamAggregator;
 #[cfg(feature = "gemini")]
 pub use gemini::{AccessTokenSource, Gemini, StaticToken};
 
+pub use crate::retry::RetryPolicy;
+
 use crate::Result;
 use crate::types::{Content, JsonObject, Role};
 

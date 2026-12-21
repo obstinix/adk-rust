@@ -1,14 +1,16 @@
 //! The LLM agent's step loop.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_stream::try_stream;
 use futures::StreamExt;
-use futures::future::join_all;
+use futures::future::{join_all, try_join_all};
 use futures::stream;
 use serde_json::{Value, json};
 use tracing::Instrument;
 
+use super::confirm::{self, Answered};
 use super::contents::{GENERATED_CALL_ID_PREFIX, build_contents};
 use super::transfer::{self, TRANSFER_TOOL, TransferToAgentTool};
 use super::{BeforeModel, BeforeTool, Instruction, LlmInner, ToolCall, instructions};
@@ -16,78 +18,112 @@ use crate::agent::tree::{find_parent, transfer_targets};
 use crate::agent::{CallbackContext, EventStream, InvocationContext, StreamingMode};
 use crate::model::{LlmRequest, LlmResponse, LlmResponseStream};
 use crate::session::{Event, EventActions};
-use crate::tool::Tool;
+use crate::tool::{Tool, ToolConfirmation};
 use crate::types::{Content, FunctionCall, FunctionResponse, JsonObject, Part, PartData, Role};
 use crate::{Error, Result};
 
-/// Runs steps until the model gives a final response, the invocation is
-/// ended, or a step produces nothing.
+/// Runs steps until the model gives a final response, the agent waits for
+/// the user, the invocation is ended, or a step produces nothing.
 pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
     Box::pin(try_stream! {
+        let mut answered = match confirm::answered_calls(&ctx, &agent.name)? {
+            Answered::Nothing => None,
+            Answered::Calls(calls) => Some(calls),
+            Answered::AlreadyHandled => return,
+        };
         loop {
             if ctx.is_ended() {
                 break;
             }
-            let limit = ctx.run_config().max_llm_calls;
-            if ctx.count_llm_call() > limit {
-                Err(Error::LimitExceeded(format!(
-                    "agent '{}' exceeded {limit} model calls in one invocation",
-                    agent.name
-                )))?;
-            }
-
             let cb_ctx = CallbackContext::new(ctx.clone(), None);
-            let (request, tools) = build_request(&agent, &ctx, &cb_ctx).await?;
-            let model_span = crate::telemetry::model_span(request.model.as_deref().unwrap_or(agent.model.name()));
-            let mut responses: LlmResponseStream = match before_model(&agent, &cb_ctx, request).await? {
-                BeforeModel::Continue(request) => {
-                    crate::telemetry::instrument(agent.model.generate(request), model_span.clone())
+            let step = resolve_tools(&agent, &ctx, &cb_ctx).await?;
+            let mut last: Option<Event> = None;
+            let calls = match answered.take() {
+                Some(calls) => calls,
+                None => {
+                    let limit = ctx.run_config().max_llm_calls;
+                    if ctx.count_llm_call() > limit {
+                        Err(Error::LimitExceeded(format!(
+                            "agent '{}' exceeded {limit} model calls in one invocation",
+                            agent.name
+                        )))?;
+                    }
+                    let request = build_request(&agent, &ctx, &cb_ctx, &step).await?;
+                    let model_span = crate::telemetry::model_span(request.model.as_deref().unwrap_or(agent.model.name()));
+                    let mut responses: LlmResponseStream = match before_model(&agent, &cb_ctx, request).await? {
+                        BeforeModel::Continue(request) => {
+                            crate::telemetry::instrument(agent.model.generate(request), model_span.clone())
+                        }
+                        BeforeModel::Respond(response) => Box::pin(stream::once(async move { Ok(response) })),
+                    };
+
+                    let mut calls: Vec<Call> = Vec::new();
+                    while let Some(response) = responses.next().await {
+                        let mut response = match response {
+                            Ok(r) => r,
+                            Err(e) => match ctx.plugins().on_model_error(&cb_ctx, &e).await? {
+                                Some(r) => r,
+                                None => Err(e)?,
+                            },
+                        };
+                        if !response.partial {
+                            if let Some(usage) = &response.usage_metadata {
+                                if let Some(n) = usage.prompt_token_count {
+                                    model_span.record("gen_ai.usage.input_tokens", n);
+                                }
+                                if let Some(n) = usage.candidates_token_count {
+                                    model_span.record("gen_ai.usage.output_tokens", n);
+                                }
+                            }
+                            response = after_model(&agent, &cb_ctx, response).await?;
+                        }
+                        if response.content.is_none() && response.error_code.is_none() {
+                            continue;
+                        }
+                        let mut event = ctx.new_event().with_llm_response(response);
+                        if event.partial {
+                            yield event;
+                            continue;
+                        }
+                        event.actions = cb_ctx.take_actions();
+                        assign_function_call_ids(&mut event, &ctx);
+                        event.long_running_tool_ids = long_running_ids(&event, &step.tools);
+                        save_output_key(&agent, &mut event);
+                        calls.extend(event.function_calls().cloned().map(Call::new));
+                        last = Some(event.clone());
+                        yield event;
+                    }
+                    calls
                 }
-                BeforeModel::Respond(response) => Box::pin(stream::once(async move { Ok(response) })),
             };
 
-            let mut last: Option<Event> = None;
-            while let Some(response) = responses.next().await {
-                let mut response = match response {
-                    Ok(r) => r,
-                    Err(e) => match ctx.plugins().on_model_error(&cb_ctx, &e).await? {
-                        Some(r) => r,
-                        None => Err(e)?,
-                    },
-                };
-                if !response.partial {
-                    if let Some(usage) = &response.usage_metadata {
-                        if let Some(n) = usage.prompt_token_count {
-                            model_span.record("gen_ai.usage.input_tokens", n);
-                        }
-                        if let Some(n) = usage.candidates_token_count {
-                            model_span.record("gen_ai.usage.output_tokens", n);
-                        }
+            if !calls.is_empty() {
+                // The model's response is complete, so its connection is
+                // closed before the tools run.
+                let ran = execute_tools(&agent, &step.tools, &ctx, calls).await?;
+                if !ran.asks.is_empty() {
+                    // Finished results first, so they are stored whatever the
+                    // reader does with the question. A response that only
+                    // stands in for the answer goes last, as in ADK.
+                    let mut responses = ran.responses;
+                    responses.actions.skip_summarization = !ran.settled;
+                    let question = confirm::question(&ctx, &ran.asks);
+                    if ran.settled {
+                        yield responses;
+                        yield question;
+                    } else {
+                        yield question;
+                        yield responses;
                     }
-                    response = after_model(&agent, &cb_ctx, response).await?;
+                    return;
                 }
-                if response.content.is_none() && response.error_code.is_none() {
-                    continue;
-                }
-                let mut event = ctx.new_event().with_llm_response(response);
-                if event.partial {
-                    yield event;
-                    continue;
-                }
-                event.actions = cb_ctx.take_actions();
-                assign_function_call_ids(&mut event, &ctx);
-                save_output_key(&agent, &mut event);
-                let calls: Vec<FunctionCall> = event.function_calls().cloned().collect();
-                yield event.clone();
-
-                if calls.is_empty() {
-                    last = Some(event);
-                    continue;
-                }
-                let response_event = execute_tools(&agent, &tools, &ctx, calls).await?;
-                let transfer = response_event.actions.transfer_to_agent.clone();
-                yield response_event.clone();
-                last = Some(response_event);
+                let Some(responses) = ran.responses_event() else {
+                    // Only long-running calls, none with a first status.
+                    return;
+                };
+                let transfer = responses.actions.transfer_to_agent.clone();
+                last = Some(responses.clone());
+                yield responses;
 
                 if let Some(target_name) = transfer {
                     let target = ctx.find_agent(&target_name).ok_or_else(|| {
@@ -109,21 +145,66 @@ pub(super) fn run(agent: Arc<LlmInner>, ctx: InvocationContext) -> EventStream {
     })
 }
 
-/// The request for the next model call, and the tools available in this step
-/// (the agent's tools plus `transfer_to_agent` when there are transfer
-/// targets).
+/// What the model can use in one step: the agent's own tools, its toolsets'
+/// tools and, when there are transfer targets, `transfer_to_agent`.
+struct Step {
+    tools: Vec<Arc<dyn Tool>>,
+    transfer_note: Option<String>,
+}
+
+async fn resolve_tools(
+    agent: &LlmInner,
+    ctx: &InvocationContext,
+    cb_ctx: &CallbackContext,
+) -> Result<Step> {
+    let mut tools = agent.tools.clone();
+    let listed = try_join_all(agent.toolsets.iter().map(|t| t.tools(cb_ctx))).await?;
+    for tool in listed.into_iter().flatten() {
+        if tools.iter().any(|t| t.name() == tool.name()) {
+            return Err(Error::Configuration(format!(
+                "agent '{}' has two tools named {:?}",
+                agent.name,
+                tool.name()
+            )));
+        }
+        tools.push(tool);
+    }
+
+    let targets = transfer_targets(ctx.root_agent(), ctx.agent());
+    let mut transfer_note = None;
+    if !targets.is_empty() && !tools.iter().any(|t| t.name() == TRANSFER_TOOL) {
+        let parent = find_parent(ctx.root_agent(), &agent.name)
+            .filter(|p| targets.iter().any(|t| t.name() == p.name()))
+            .map(|p| p.name().to_owned());
+        transfer_note = Some(transfer::instructions(&targets, parent.as_deref()));
+        tools.push(Arc::new(TransferToAgentTool::new(&targets)));
+    }
+    Ok(Step {
+        tools,
+        transfer_note,
+    })
+}
+
+/// The request for the next model call.
 async fn build_request(
     agent: &LlmInner,
     ctx: &InvocationContext,
     cb_ctx: &CallbackContext,
-) -> Result<(LlmRequest, Vec<Arc<dyn Tool>>)> {
-    let instruction = match &agent.instruction {
-        None => None,
+    step: &Step,
+) -> Result<LlmRequest> {
+    let mut instruction = match &agent.instruction {
+        None => String::new(),
         Some(Instruction::Template(t)) => {
-            Some(ctx.with_session(|s| instructions::render(t, &s.state, &agent.name))?)
+            ctx.with_session(|s| instructions::render(t, &s.state, &agent.name))?
         }
-        Some(Instruction::Provider(f)) => Some(f(ctx.clone()).await?),
+        Some(Instruction::Provider(f)) => f(ctx.clone()).await?,
     };
+    if let Some(note) = &step.transfer_note {
+        if !instruction.is_empty() {
+            instruction.push_str("\n\n");
+        }
+        instruction.push_str(note);
+    }
     let contents = ctx.with_session(|s| {
         build_contents(
             &s.events,
@@ -133,48 +214,23 @@ async fn build_request(
             ctx.node_turn(),
         )
     });
-    let mut instruction = instruction.unwrap_or_default();
-    let mut tools = agent.tools.clone();
-    for toolset in &agent.toolsets {
-        for tool in toolset.tools(cb_ctx).await? {
-            if tools.iter().any(|t| t.name() == tool.name()) {
-                return Err(crate::Error::Configuration(format!(
-                    "agent '{}' has two tools named {:?}",
-                    agent.name,
-                    tool.name()
-                )));
-            }
-            tools.push(tool);
-        }
-    }
-
-    let targets = transfer_targets(ctx.root_agent(), ctx.agent());
-    if !targets.is_empty() && !tools.iter().any(|t| t.name() == TRANSFER_TOOL) {
-        let parent = find_parent(ctx.root_agent(), &agent.name)
-            .filter(|p| targets.iter().any(|t| t.name() == p.name()))
-            .map(|p| p.name().to_owned());
-        if !instruction.is_empty() {
-            instruction.push_str("\n\n");
-        }
-        instruction.push_str(&transfer::instructions(&targets, parent.as_deref()));
-        tools.push(Arc::new(TransferToAgentTool::new(&targets)));
-    }
 
     let mut request = LlmRequest::new(contents);
     if !instruction.is_empty() {
         request = request.with_system_instruction(instruction);
     }
-    request.tools = tools
+    request.tools = step
+        .tools
         .iter()
         .filter(|t| t.is_declared())
         .map(|t| t.declaration())
         .collect();
     request.config = agent.config.clone();
     request.stream = ctx.run_config().streaming_mode == StreamingMode::Sse;
-    for tool in &tools {
+    for tool in &step.tools {
         tool.process_request(cb_ctx.clone(), &mut request).await?;
     }
-    Ok((request, tools))
+    Ok(request)
 }
 
 async fn before_model(
@@ -236,11 +292,24 @@ fn assign_function_call_ids(event: &mut Event, ctx: &InvocationContext) {
     }
 }
 
+/// The ids of `event`'s calls to long-running tools.
+fn long_running_ids(event: &Event, tools: &[Arc<dyn Tool>]) -> BTreeSet<String> {
+    event
+        .function_calls()
+        .filter(|c| {
+            tools
+                .iter()
+                .any(|t| t.name() == c.name && t.is_long_running())
+        })
+        .filter_map(|c| c.id.clone())
+        .collect()
+}
+
 fn save_output_key(agent: &LlmInner, event: &mut Event) {
     let Some(key) = &agent.output_key else {
         return;
     };
-    if !event.is_final_response() {
+    if !event.is_final_response() || event.function_calls().next().is_some() {
         return;
     }
     let Some(content) = &event.content else {
@@ -258,14 +327,50 @@ fn save_output_key(agent: &LlmInner, event: &mut Event) {
     }
 }
 
-/// Runs all calls concurrently and merges the results into one event, with
-/// responses in call order and the tools' actions merged.
+/// A function call to execute, with the user's answer if it was asked about.
+pub(super) struct Call {
+    call: FunctionCall,
+    answer: Option<ToolConfirmation>,
+}
+
+impl Call {
+    fn new(call: FunctionCall) -> Self {
+        Call { call, answer: None }
+    }
+
+    pub(super) fn answered(call: FunctionCall, answer: ToolConfirmation) -> Self {
+        Call {
+            call,
+            answer: Some(answer),
+        }
+    }
+}
+
+/// What a batch of calls led to.
+struct Ran {
+    /// The responses in call order, with the tools' actions merged.
+    responses: Event,
+    /// Whether any response is a result, not a stand-in for an answer.
+    settled: bool,
+    /// Calls the user must confirm, with the question.
+    asks: Vec<(FunctionCall, ToolConfirmation)>,
+}
+
+impl Ran {
+    /// The responses, unless there is nothing to record.
+    fn responses_event(self) -> Option<Event> {
+        (self.responses.content.is_some() || !self.responses.actions.is_empty())
+            .then_some(self.responses)
+    }
+}
+
+/// Runs all calls concurrently and merges the results into one event.
 async fn execute_tools(
     agent: &LlmInner,
     tools: &[Arc<dyn Tool>],
     ctx: &InvocationContext,
-    calls: Vec<FunctionCall>,
-) -> Result<Event> {
+    calls: Vec<Call>,
+) -> Result<Ran> {
     let results = join_all(
         calls
             .into_iter()
@@ -274,37 +379,67 @@ async fn execute_tools(
     .await;
     let mut parts = Vec::with_capacity(results.len());
     let mut actions = EventActions::default();
+    let mut asks = Vec::new();
+    let mut settled = false;
     for result in results {
-        let (response, tool_actions) = result?;
-        parts.push(Part::function_response(response));
-        merge_actions(&mut actions, tool_actions);
+        let done = result?;
+        let ask = done
+            .call
+            .id
+            .as_ref()
+            .and_then(|id| done.actions.requested_tool_confirmations.get(id))
+            .cloned();
+        match ask {
+            Some(ask) => asks.push((done.call, ask)),
+            None => settled |= done.response.is_some(),
+        }
+        parts.extend(done.response.map(Part::function_response));
+        merge_actions(&mut actions, done.actions);
     }
-    let mut event = ctx
-        .new_event()
-        .with_content(Content::new(Role::User, parts));
-    event.actions = actions;
-    Ok(event)
+    let mut responses = ctx.new_event();
+    if !parts.is_empty() {
+        responses.content = Some(Content::new(Role::User, parts));
+    }
+    responses.actions = actions;
+    Ok(Ran {
+        responses,
+        settled,
+        asks,
+    })
+}
+
+struct Done {
+    /// The call as it ran, after callbacks.
+    call: FunctionCall,
+    response: Option<FunctionResponse>,
+    actions: EventActions,
 }
 
 async fn execute_tool(
     agent: &LlmInner,
     tools: &[Arc<dyn Tool>],
     ctx: &InvocationContext,
-    call: FunctionCall,
-) -> Result<(FunctionResponse, EventActions)> {
-    let tool_ctx = CallbackContext::new(ctx.clone(), call.id.clone());
+    call: Call,
+) -> Result<Done> {
+    let Call { call, answer } = call;
+    let tool_ctx = CallbackContext::new(ctx.clone(), call.id.clone()).with_confirmation(answer);
     let mut info = ToolCall {
         name: call.name,
         id: call.id,
         args: call.args,
     };
-    let respond = |info: &ToolCall, value: Value, tool_ctx: &CallbackContext| {
-        let response = FunctionResponse {
+    let done = |info: ToolCall, value: Option<Value>, tool_ctx: &CallbackContext| Done {
+        response: value.map(|value| FunctionResponse {
             id: info.id.clone(),
             name: info.name.clone(),
             response: into_object(value),
-        };
-        (response, tool_ctx.take_actions())
+        }),
+        call: FunctionCall {
+            id: info.id,
+            name: info.name,
+            args: info.args,
+        },
+        actions: tool_ctx.take_actions(),
     };
 
     let Some(tool) = tools.iter().find(|t| t.name() == info.name) else {
@@ -314,7 +449,7 @@ async fn execute_tool(
             info.name,
             available.join(", ")
         );
-        return Ok(respond(&info, json!({ "error": message }), &tool_ctx));
+        return Ok(done(info, Some(json!({ "error": message })), &tool_ctx));
     };
 
     let plugins = ctx.plugins();
@@ -337,6 +472,24 @@ async fn execute_tool(
     let mut result = match early {
         Some(v) => v,
         None => {
+            match tool_ctx.tool_confirmation() {
+                Some(answer) if !answer.confirmed => {
+                    let value = json!({ "error": "This tool call is rejected." });
+                    return Ok(done(info, Some(value), &tool_ctx));
+                }
+                Some(_) => {}
+                None => {
+                    if agent.confirm_tools.as_ref().is_some_and(|f| f(&info))
+                        || tool.requires_confirmation(&tool_ctx, &info.args).await?
+                    {
+                        tool_ctx.request_confirmation(confirm::default_request(&info.name))?;
+                        let value = json!({
+                            "error": "This tool call requires confirmation, please approve or reject."
+                        });
+                        return Ok(done(info, Some(value), &tool_ctx));
+                    }
+                }
+            }
             let span = crate::telemetry::tool_span(&info.name, info.id.as_deref());
             match tool
                 .run(tool_ctx.clone(), info.args.clone())
@@ -359,7 +512,17 @@ async fn execute_tool(
             }
         }
     }
-    Ok(respond(&info, result, &tool_ctx))
+    let no_answer_yet = tool.is_long_running() && is_empty(&result);
+    Ok(done(info, (!no_answer_yet).then_some(result), &tool_ctx))
+}
+
+/// Whether a long-running tool's result says nothing yet.
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
 }
 
 /// Function responses must be objects; other values become `{"result": v}`.
@@ -377,6 +540,8 @@ fn into_object(value: Value) -> JsonObject {
 fn merge_actions(into: &mut EventActions, from: EventActions) {
     into.state_delta.extend(from.state_delta);
     into.artifact_delta.extend(from.artifact_delta);
+    into.requested_tool_confirmations
+        .extend(from.requested_tool_confirmations);
     into.skip_summarization |= from.skip_summarization;
     into.escalate |= from.escalate;
     if from.transfer_to_agent.is_some() {

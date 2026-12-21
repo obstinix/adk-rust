@@ -36,4 +36,4 @@ servers usually need no key.
 - Thinking settings have no standard field: set the server's own, such as
   `reasoning_effort`, in `extra_body`.
 
-Not supported yet: retries, the Responses API, and audio output.
+Not supported yet: the Responses API and audio output.

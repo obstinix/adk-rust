@@ -61,13 +61,23 @@ The second argument, `ToolContext`, gives the tool:
 | `save_artifact`, `load_artifact`, `list_artifacts` | [Artifacts](../sessions/artifacts.md). |
 | `search_memory(query)` | [Memory](../sessions/memory.md). |
 | `function_call_id()` | The id of the call being answered. |
+| `request_confirmation(...)`, `tool_confirmation()` | [Ask the user](confirmation.md#ask-from-inside-a-tool) and read the answer. |
 | `invocation()` | The whole invocation context: session, agent, run settings. |
 
 State changes made by a tool are recorded on the event that carries its
 result.
 
+## Options
+
+| Method on `FunctionTool` | Effect |
+|---|---|
+| `timeout(duration)` | Stops a call that takes longer. The model reads the error. |
+| `require_confirmation()`, `require_confirmation_if(f)` | The user must [approve the call](confirmation.md) first. |
+| `long_running()` | The result [arrives after the turn](confirmation.md#work-that-outlives-the-turn). |
+
 ## Cancellation
 
 A tool's future is dropped when the turn is cancelled, so it stops at its
-next `.await`. Work that must finish regardless belongs in a task you spawn
+next `.await`. The model does not see the unfinished call in later turns.
+Work that must finish regardless belongs in a task you spawn
 yourself.

@@ -8,7 +8,7 @@ use futures::StreamExt;
 use serde_json::Value;
 
 use super::{Node, NodeContext};
-use crate::agent::{Agent, EventStream, NodeTurn};
+use crate::agent::{Agent, EventStream, NodeTurn, OpenCalls};
 use crate::types::Content;
 
 /// A node that runs an agent, such as an [`LlmAgent`](crate::agent::LlmAgent).
@@ -75,8 +75,10 @@ impl Node for AgentNode {
             let invocation = ctx.invocation().with_agent(agent.clone()).with_node_turn(turn);
             let mut events = crate::agent::run_traced(&agent, invocation);
             let mut reply: Option<String> = None;
+            let mut open = OpenCalls::default();
             while let Some(event) = events.next().await {
                 let event = event?;
+                open.observe(&event);
                 if event.author == agent.name()
                     && !event.partial
                     && event.long_running_tool_ids.is_empty()
@@ -86,7 +88,7 @@ impl Node for AgentNode {
                 }
                 yield event;
             }
-            if let Some(reply) = reply {
+            if let Some(reply) = reply.filter(|_| open.is_empty()) {
                 yield ctx.new_event().with_output(reply);
             }
         })

@@ -11,6 +11,7 @@ use adkit::evaluation::{AgentEvaluator, EvalConfig, EvalSet};
 use adkit::graph::{FnNode, NodeOutput, START, Workflow};
 use adkit::prelude::*;
 use adkit::testing::MockModel;
+use futures::StreamExt;
 use serde_json::{Value, json};
 
 async fn session(runner: &Runner) -> Session {
@@ -55,6 +56,31 @@ async fn write_json_for_adk_python() {
         .unwrap();
     runner.ask("u", "s", "Weather in Paris?").await.unwrap();
     write(&dir, "llm_session.json", &session(&runner).await);
+
+    // A tool call that waits for approval, and the turn that approves it.
+    let pay = FunctionTool::new(
+        "pay",
+        "Pays an invoice.",
+        |_: Value, _ctx: ToolContext| async move { Ok(json!({ "paid": true })) },
+    )
+    .unwrap()
+    .require_confirmation();
+    let model = MockModel::new("m")
+        .reply_function_call("pay", json!({ "eur": 250 }).as_object().unwrap().clone())
+        .reply_text("Paid.");
+    let payer = LlmAgent::builder("payer")
+        .model(model)
+        .tool(pay)
+        .build()
+        .unwrap();
+    let runner = Runner::builder("app", payer).build().unwrap();
+    let asked = runner.ask("u", "s", "Pay it.").await;
+    assert!(matches!(asked, Err(adkit::Error::InputRequired { .. })));
+    let request = session(&runner).await.confirmation_requests().remove(0);
+    let answer = Content::new(Role::User, [request.approve()]);
+    let events: Vec<_> = runner.run("u", "s", answer).collect().await;
+    assert!(events.iter().all(Result::is_ok));
+    write(&dir, "confirmation_session.json", &session(&runner).await);
 
     // A graph workflow turn: a node output and a route choice.
     let check = FnNode::new("check", |_, _| async {

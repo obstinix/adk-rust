@@ -32,6 +32,25 @@ pub enum Error {
         session_id: String,
     },
 
+    /// Another turn is running in this session. See
+    /// [`BusySession`](crate::runner::BusySession).
+    #[error("session {session_id:?} is busy with another turn")]
+    SessionBusy {
+        /// Id of the busy session.
+        session_id: String,
+    },
+
+    /// The agent stopped to wait for the user, so there is no reply yet.
+    /// Returned by [`Runner::ask`](crate::runner::Runner::ask); use
+    /// [`Runner::run`](crate::runner::Runner::run) to see what it asks.
+    #[error("agent {agent:?} is waiting for an answer to {requests:?}")]
+    InputRequired {
+        /// The agent that waits.
+        agent: String,
+        /// Ids of the function calls to answer.
+        requests: Vec<String>,
+    },
+
     /// An argument failed validation (for example, an empty application name).
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
@@ -117,5 +136,28 @@ impl Error {
     /// `Error::other("quota reached")`.
     pub fn other(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
         Error::Other(error.into())
+    }
+
+    /// Whether the same request may succeed later: the provider was
+    /// overloaded or failed (HTTP 408, 429, 500, 502, 503, 504 or 529), the
+    /// connection broke, or time ran out. A [`Node`](Error::Node) error is
+    /// transient when its cause is.
+    ///
+    /// ```
+    /// use adkit::Error;
+    /// use std::time::Duration;
+    ///
+    /// assert!(Error::Timeout(Duration::from_secs(5)).is_transient());
+    /// assert!(!Error::InvalidArgument("empty name".into()).is_transient());
+    /// ```
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Error::Api { status, .. } => {
+                matches!(status, 408 | 429 | 500 | 502 | 503 | 504 | 529)
+            }
+            Error::Transport(_) | Error::Timeout(_) => true,
+            Error::Node { source, .. } => source.is_transient(),
+            _ => false,
+        }
     }
 }

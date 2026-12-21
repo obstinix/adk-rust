@@ -24,6 +24,7 @@ ADK does not specify.
 | Callbacks and plugins, first-answer-wins order | Same | |
 | `SequentialAgent`, `ParallelAgent`, `LoopAgent` | Same | |
 | Transfer rules, `AgentTool` | Same | `AgentTool` forwards memory but not artifacts |
+| Tool confirmation, long-running tools | Same | ADK's events and answers; see [differences](#llm-agents-and-tools) |
 | Graph workflows: routing, joins, retries, timeouts | Same | routing as in ADK Go; route choices written in both ADK forms |
 | Graph agent nodes | Same | single turn on the node's input |
 | Graph human input | Partial | see [differences](#graph-workflows) |
@@ -37,7 +38,8 @@ ADK does not specify.
 | Tracing | Adapted | `tracing` spans named after the GenAI conventions |
 | Builders, streams, `Result`, Cargo features | Adapted | the Rust shape of ADK's API |
 | Dropping a stream cancels the turn; no spawned tasks | Extension | |
-| Long-running tools, tool confirmation | Missing | |
+| One turn per session at a time | Extension | |
+| Core in WebAssembly | Extension | `wasm32-unknown-unknown`, without default features |
 | Live (bidirectional audio) streaming | Missing | |
 | Code executors, Google Search grounding | Missing | |
 | Nested workflows as graph nodes, dynamic nodes | Missing | |
@@ -63,6 +65,12 @@ ADK does not specify.
 - After-model callbacks see complete responses only, not streaming fragments.
 - A before-agent callback that returns content ends the invocation.
 - Function declarations go to Gemini as `parametersJsonSchema`, as in ADK Go.
+- Tool confirmation uses ADK's `adk_request_confirmation` calls and answers.
+  The call that runs is always the stored one. `SequentialAgent`, `LoopAgent`
+  and `ParallelAgent` stop for the answer and continue from there; ADK Python
+  needs a resumable app for that.
+- A function call that was cut short is left out of later requests. A
+  long-running call without a result is sent as `{"status": "pending"}`.
 - `RunConfig::max_llm_calls` counts model calls across the whole invocation.
 
 ### Multi-agent
@@ -123,13 +131,11 @@ ADK does not specify.
 
 ## Not supported yet
 
-- **Agents and tools:** long-running tools; tool confirmation; streamed
-  function-call arguments; live audio streaming; code executors; ADK's
-  Google-service tools.
+- **Agents and tools:** streamed function-call arguments; live audio
+  streaming; code executors; ADK's Google-service tools.
 - **Graph workflows:** nested workflows as nodes, dynamic nodes, node input
   and output schemas.
-- **Models:** retries in the Gemini and OpenAI-compatible clients; context
-  caching.
+- **Models:** context caching.
 - **MCP:** resources, prompts, sampling, elicitation, OAuth sign-in.
 - **Evaluation:** LLM-judged and rubric metrics, user simulation, repeated
   runs.

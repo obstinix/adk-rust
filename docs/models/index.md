@@ -63,5 +63,16 @@ then one complete response. See [Streaming](../runtime/streaming.md).
 | `Error::Transport` | The request could not be sent or the response read. |
 | `Error::ModelError` | The model answered with an error instead of content, such as a safety block. In the event stream this is an event with `error_code` set. |
 
-The Gemini and OpenAI-compatible clients do not retry; the Claude client
-inherits the retries of Anthropic's SDK.
+`Error::is_transient()` tells whether the same request may succeed later.
+
+## Retries
+
+A request that fails in passing (HTTP 408, 429, 500, 502, 503, 504 or 529, or a
+broken connection) is sent again, up to three times in all, after about 0.5 and
+1 second. When the provider says how long to wait, adkit waits that long, or
+gives up at once if it is more than 30 seconds. A response that has begun to
+stream is never requested again, so no text appears twice.
+
+`.retry(RetryPolicy)` on the Gemini and OpenAI builders changes this, and
+`RetryPolicy::none()` turns it off. The Claude client uses the retries of
+Anthropic's SDK.

@@ -91,7 +91,16 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
-        Timestamp::from_system_time(SystemTime::now())
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        return Timestamp::from_system_time(SystemTime::now());
+        // The standard clock panics in a browser.
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        return Timestamp::from_secs_f64(
+            web_time::SystemTime::now()
+                .duration_since(web_time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64(),
+        );
     }
 }
 

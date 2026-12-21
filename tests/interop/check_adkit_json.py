@@ -11,6 +11,7 @@ import sys
 
 from google.adk.evaluation.eval_set import EvalSet
 from google.adk.sessions import Session
+from google.adk.tools.tool_confirmation import ToolConfirmation
 
 root = pathlib.Path(sys.argv[1])
 
@@ -30,6 +31,18 @@ assert llm.events[-1].content.parts[0].text == "It is 21 °C in Paris.", llm.eve
 assert llm.state["last_reply"] == "It is 21 °C in Paris.", llm.state
 assert any(e.actions.state_delta.get("last_reply") for e in llm.events)
 
+confirmed = load("confirmation_session.json", Session)
+parts = [(e, p) for e in confirmed.events for p in (e.content.parts if e.content else [])]
+[(asked, question)] = [(e, p.function_call) for e, p in parts if p.function_call and p.function_call.name == "adk_request_confirmation"]
+assert question.id in asked.long_running_tool_ids, asked
+assert question.args["originalFunctionCall"]["name"] == "pay", question.args
+assert not ToolConfirmation.model_validate(question.args["toolConfirmation"]).confirmed
+[requested] = [e.actions.requested_tool_confirmations for e in confirmed.events if e.actions.requested_tool_confirmations]
+assert list(requested) == [question.args["originalFunctionCall"]["id"]], requested
+[answer] = [p.function_response for _, p in parts if p.function_response and p.function_response.id == question.id]
+assert ToolConfirmation.model_validate(answer.response).confirmed, answer
+assert any(p.function_response and p.function_response.response == {"paid": True} for _, p in parts)
+
 graph = load("graph_session.json", Session)
 routed = [e for e in graph.events if e.actions.route]
 assert len(routed) == 1 and routed[0].actions.route == ["large"], routed
@@ -42,4 +55,4 @@ invocation = evalset.eval_cases[0].conversation[0]
 assert [t.name for t in invocation.intermediate_data.tool_uses] == ["get_weather"], invocation
 assert invocation.final_response.parts[0].text == "It is 21 °C in Paris.", invocation
 
-print(f"OK: {len(llm.events)} + {len(graph.events)} events, 1 eval case read by ADK Python")
+print(f"OK: {len(llm.events)} + {len(confirmed.events)} + {len(graph.events)} events, 1 eval case read by ADK Python")

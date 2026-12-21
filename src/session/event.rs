@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::model::{FinishReason, LlmResponse, UsageMetadata};
 use crate::platform::{Platform, Timestamp};
+use crate::tool::ToolConfirmation;
 use crate::types::{
     Content, FunctionCall, FunctionResponse, JsonObject, PartData, is_false, null_as_default,
 };
@@ -315,6 +316,14 @@ pub struct EventActions {
         deserialize_with = "null_as_default"
     )]
     pub escalate: bool,
+    /// Tool calls that wait for the user's confirmation, by function call
+    /// id. See [`Event::confirmation_requests`].
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "null_as_default"
+    )]
+    pub requested_tool_confirmations: BTreeMap<String, ToolConfirmation>,
     /// If set, this event summarizes earlier events (see
     /// [`compaction`](crate::compaction)).
     #[serde(default, skip_serializing_if = "Option::is_none")]

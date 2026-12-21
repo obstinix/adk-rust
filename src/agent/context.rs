@@ -15,6 +15,7 @@ use crate::memory::{MemoryEntry, MemoryService};
 use crate::platform::Platform;
 use crate::plugin::Plugins;
 use crate::session::{Event, EventActions, Session, SessionService};
+use crate::tool::ToolConfirmation;
 use crate::types::Content;
 use crate::types::Part;
 use crate::{Error, Result};
@@ -150,6 +151,7 @@ pub struct InvocationContext {
     agent: Arc<dyn Agent>,
     branch: Option<String>,
     node_turn: Option<Arc<NodeTurn>>,
+    resuming: Arc<[String]>,
 }
 
 /// What an agent sees when it runs as a graph workflow node: ADK's
@@ -211,6 +213,7 @@ impl InvocationContext {
             agent,
             branch: None,
             node_turn: None,
+            resuming: Arc::default(),
         };
         (
             ctx,
@@ -227,6 +230,23 @@ impl InvocationContext {
             agent,
             ..self.clone()
         }
+    }
+
+    /// A context that continues from the agents named `authors`.
+    pub(crate) fn resuming(&self, authors: Vec<String>) -> Self {
+        InvocationContext {
+            resuming: authors.into(),
+            ..self.clone()
+        }
+    }
+
+    /// Whether the user has just answered a function call made by `agent` or
+    /// an agent below it. Agents that
+    /// [resume their sub-agents](Agent::resumes_sub_agents) start there.
+    pub fn resumes(&self, agent: &Arc<dyn Agent>) -> bool {
+        self.resuming
+            .iter()
+            .any(|name| super::tree::find_agent(agent, name).is_some())
     }
 
     /// A context in which LLM agents run in a graph node's single turn.
@@ -405,6 +425,7 @@ impl InvocationContext {
 pub struct CallbackContext {
     invocation: InvocationContext,
     function_call_id: Option<String>,
+    confirmation: Option<ToolConfirmation>,
     actions: Arc<Mutex<EventActions>>,
 }
 
@@ -425,8 +446,14 @@ impl CallbackContext {
         CallbackContext {
             invocation,
             function_call_id,
+            confirmation: None,
             actions: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_confirmation(mut self, confirmation: Option<ToolConfirmation>) -> Self {
+        self.confirmation = confirmation;
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, EventActions> {
@@ -446,6 +473,33 @@ impl CallbackContext {
     /// Id of the function call being executed (tools only).
     pub fn function_call_id(&self) -> Option<&str> {
         self.function_call_id.as_deref()
+    }
+
+    /// The user's answer, when this call runs again after a request for
+    /// confirmation (tools only).
+    pub fn tool_confirmation(&self) -> Option<&ToolConfirmation> {
+        self.confirmation.as_ref()
+    }
+
+    /// Asks the user to confirm this tool call, from inside the tool. The
+    /// turn ends; if the user agrees, the tool runs again with
+    /// [`tool_confirmation`](Self::tool_confirmation) set. What this run of
+    /// the tool returns stands in until then.
+    ///
+    /// Use it when the decision needs work, such as a price lookup.
+    /// Otherwise [`FunctionTool::require_confirmation`] and
+    /// [`require_confirmation_if`] are simpler.
+    ///
+    /// Fails with [`Error::InvalidArgument`] outside a tool call.
+    ///
+    /// [`FunctionTool::require_confirmation`]: crate::tool::FunctionTool::require_confirmation
+    /// [`require_confirmation_if`]: crate::tool::FunctionTool::require_confirmation_if
+    pub fn request_confirmation(&self, request: ToolConfirmation) -> Result<()> {
+        let id = self.function_call_id.clone().ok_or_else(|| {
+            Error::InvalidArgument("only a tool call can ask for confirmation".into())
+        })?;
+        self.lock().requested_tool_confirmations.insert(id, request);
+        Ok(())
     }
 
     /// A state value: a change recorded through this context if any,

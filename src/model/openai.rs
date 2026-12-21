@@ -22,7 +22,9 @@
 //! - `reasoning_content` in responses (DeepSeek, vLLM, Ollama) becomes thought
 //!   parts.
 //!
-//! Not supported yet: retries, the Responses API, and audio output.
+//! Requests that fail in passing are retried ([`OpenAiBuilder::retry`]).
+//!
+//! Not supported yet: the Responses API and audio output.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,9 +35,10 @@ use futures::stream::{self, StreamExt};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::http::{Secret, StreamHandler, body_excerpt, read_limited, sse_stream, transport};
+use super::http::{Http, Secret, StreamHandler, body_excerpt, read_limited, sse_stream};
 use super::sse::DEFAULT_MAX_EVENT_BYTES;
 use super::{FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, UsageMetadata};
+use crate::retry::RetryPolicy;
 use crate::types::{Content, FunctionCall, Part, PartData, Role};
 use crate::{Error, Result};
 
@@ -72,7 +75,7 @@ struct Inner {
     api_key: Option<Secret>,
     base_url: String,
     headers: Vec<(String, Secret)>,
-    http: reqwest::Client,
+    http: Http,
     max_event_bytes: usize,
 }
 
@@ -103,6 +106,7 @@ impl OpenAi {
             headers: Vec::new(),
             timeout: None,
             http: None,
+            retry: None,
         }
     }
 }
@@ -116,6 +120,7 @@ pub struct OpenAiBuilder {
     headers: Vec<(String, Secret)>,
     timeout: Option<Duration>,
     http: Option<reqwest::Client>,
+    retry: Option<RetryPolicy>,
 }
 
 impl OpenAiBuilder {
@@ -146,6 +151,19 @@ impl OpenAiBuilder {
         self
     }
 
+    /// When to send a failed request again. By default up to two retries,
+    /// after about 0.5 s and 1 s, of errors that
+    /// [may pass](Error::is_transient). A wait the server asks for
+    /// (`retry-after`) is used instead, unless it is longer than the
+    /// policy's [`max_delay`](RetryPolicy::max_delay). A response that has
+    /// begun to arrive is never requested again.
+    ///
+    /// [`RetryPolicy::none`] turns retries off.
+    pub fn retry(mut self, policy: RetryPolicy) -> Self {
+        self.retry = Some(policy);
+        self
+    }
+
     /// Uses a preconfigured HTTP client.
     pub fn http_client(mut self, client: reqwest::Client) -> Self {
         self.http = Some(client);
@@ -164,7 +182,7 @@ impl OpenAiBuilder {
                 api_key: self.api_key.filter(|k| !k.0.trim().is_empty()),
                 base_url: self.base_url.trim_end_matches('/').to_owned(),
                 headers: self.headers,
-                http: super::http::client(self.http, self.timeout)?,
+                http: Http::new(self.http, self.timeout, self.retry, api_error)?,
                 max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
             }),
         })
@@ -216,7 +234,6 @@ impl Inner {
         let mut request = self
             .http
             .post(format!("{}/chat/completions", self.base_url))
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body);
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(&key.0);
@@ -224,14 +241,7 @@ impl Inner {
         for (name, value) in &self.headers {
             request = request.header(name, &value.0);
         }
-        let response = request.send().await.map_err(transport)?;
-        if response.status().is_success() {
-            Ok(response)
-        } else {
-            let status = response.status().as_u16();
-            let body = read_limited(response, 64 * 1024).await.unwrap_or_default();
-            Err(api_error(status, &body))
-        }
+        self.http.send(request).await
     }
 }
 

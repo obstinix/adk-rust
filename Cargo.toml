@@ -81,6 +81,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["r
 unicode-normalization = { version = "0.1", optional = true }
 uuid = { version = "1", features = ["v4"] }
 
+# In a browser: the clock, timers and random ids come from JavaScript.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+futures-timer = { version = "3", features = ["wasm-bindgen"] }
+uuid = { version = "1", features = ["v4", "js"] }
+web-time = "1"
+
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
@@ -104,6 +110,10 @@ all = { level = "warn", priority = -1 }
 
 [[example]]
 name = "weather"
+required-features = ["gemini"]
+
+[[example]]
+name = "approve_refund"
 required-features = ["gemini"]
 
 [[example]]

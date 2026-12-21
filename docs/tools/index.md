@@ -18,9 +18,11 @@ in the next request.
 1. The model answers with one or more function calls.
 2. For each call, `before_tool` [callbacks and plugins](../agents/callbacks.md)
    run; they may change the arguments or answer instead of the tool.
-3. The tool runs. Calls from one response run concurrently.
-4. `after_tool` callbacks may change the result.
-5. All results go back to the model in one message, and the model is called
+3. If the tool [needs approval](confirmation.md), the turn ends here and the
+   call waits for the user's answer.
+4. The tool runs. Calls from one response run concurrently.
+5. `after_tool` callbacks may change the result.
+6. All results go back to the model in one message, and the model is called
    again.
 
 ## Errors
@@ -46,10 +48,3 @@ Implement [`Tool`](https://obstinix.github.io/adk-rust/api/adkit/tool/trait.Tool
 when the schema is not derived from a Rust type, for example when it is
 loaded from a file. Implement [`Toolset`](https://obstinix.github.io/adk-rust/api/adkit/tool/trait.Toolset.html)
 for a group of tools that is decided per request; `McpToolset` is one.
-
-## Not supported yet
-
-Long-running tools (a call whose result arrives in a later turn) and tool
-confirmation (a person approving a call before it runs) are not implemented.
-A [graph workflow's human input](../graphs/human-input.md) covers approval
-steps that belong to a process.

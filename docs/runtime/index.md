@@ -48,9 +48,21 @@ answered.
 ## Sharing a runner
 
 A `Runner` is cheap to clone and safe to share between tasks. Turns for
-different sessions run independently; send one session's turns one at a
-time, since two concurrent turns on one session would interleave their
-events.
+different sessions run independently.
+
+## One turn per session at a time
+
+Two turns at once in one session would each miss what the other adds. The
+runner and its clones prevent it:
+
+| `.busy_session(...)` | A turn that starts while another is running |
+|---|---|
+| `BusySession::Reject` (default) | fails with `Error::SessionBusy`; its message is not stored |
+| `BusySession::Wait` | starts when the turns before it have ended, in order |
+
+A turn runs until its stream ends or is dropped, so drop a stream you have
+stopped reading. Runners in other processes are [up to
+you](deployment.md#several-processes).
 
 ## Deterministic runs
 

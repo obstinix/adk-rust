@@ -24,8 +24,12 @@ exactly one request is open, a plain text reply answers it too:
 --8<-- "tests/snippets/graphs.rs:human-run"
 ```
 
-A reply that answers no open request fails with `Error::Workflow` and leaves
-the workflow paused, so the user can try again.
+A reply that answers no open request fails and leaves the workflow paused, so
+the user can try again.
+
+An agent in a node can also stop to [ask about a tool
+call](../tools/confirmation.md). The graph pauses in the same way, and the
+user answers with `approve()` or `reject()`.
 
 ## What happens on resume
 

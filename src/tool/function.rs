@@ -3,8 +3,9 @@
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, Either, select};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -15,6 +16,7 @@ use crate::model::FunctionDeclaration;
 use crate::types::JsonObject;
 use crate::{Error, Result};
 
+type NeedsConfirmation = dyn Fn(&JsonObject) -> bool + Send + Sync;
 type Handler = dyn Fn(ToolContext, JsonObject) -> BoxFuture<'static, Result<Value>> + Send + Sync;
 
 /// A tool whose arguments are a Rust type and whose body is an async closure.
@@ -50,6 +52,9 @@ type Handler = dyn Fn(ToolContext, JsonObject) -> BoxFuture<'static, Result<Valu
 pub struct FunctionTool {
     declaration: FunctionDeclaration,
     handler: Arc<Handler>,
+    confirm: Option<Arc<NeedsConfirmation>>,
+    long_running: bool,
+    timeout: Option<Duration>,
 }
 
 impl fmt::Debug for FunctionTool {
@@ -94,11 +99,83 @@ impl FunctionTool {
         Ok(FunctionTool {
             declaration: FunctionDeclaration::new(name, description).with_parameters(schema),
             handler: Arc::new(handler),
+            confirm: None,
+            long_running: false,
+            timeout: None,
         })
+    }
+
+    /// Asks the user before every call; see [asking first](super#asking-first).
+    #[must_use]
+    pub fn require_confirmation(mut self) -> Self {
+        self.confirm = Some(Arc::new(|_| true));
+        self
+    }
+
+    /// Asks the user before the calls for which `f` returns `true`. Calls
+    /// whose arguments do not parse as `Args` are asked about too.
+    ///
+    /// ```
+    /// # use adkit::tool::{FunctionTool, ToolContext};
+    /// # use schemars::JsonSchema;
+    /// # use serde::Deserialize;
+    /// #[derive(Deserialize, JsonSchema)]
+    /// struct Refund {
+    ///     order: String,
+    ///     cents: u64,
+    /// }
+    ///
+    /// # fn main() -> adkit::Result<()> {
+    /// let refund = FunctionTool::new(
+    ///     "refund",
+    ///     "Refunds an order.",
+    ///     |args: Refund, _: ToolContext| async move { Ok(args.cents) },
+    /// )?
+    /// .require_confirmation_if(|r: &Refund| r.cents > 5_000);
+    /// # let _ = refund;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn require_confirmation_if<Args, F>(mut self, f: F) -> Self
+    where
+        Args: DeserializeOwned,
+        F: Fn(&Args) -> bool + Send + Sync + 'static,
+    {
+        self.confirm = Some(Arc::new(move |args| {
+            serde_json::from_value(Value::Object(args.clone())).map_or(true, |a| f(&a))
+        }));
+        self
+    }
+
+    /// Marks the tool as one that starts work and returns before it is done;
+    /// see [long-running tools](super#long-running-tools). The model is told
+    /// not to call it again while it waits.
+    #[must_use]
+    pub fn long_running(mut self) -> Self {
+        if !self.long_running {
+            self.long_running = true;
+            if !self.declaration.description.is_empty() {
+                self.declaration.description.push_str("\n\n");
+            }
+            self.declaration.description.push_str(LONG_RUNNING_NOTE);
+        }
+        self
+    }
+
+    /// Gives up on a call that takes longer than `timeout`. The model gets
+    /// the error, as for any other failure of the tool.
+    #[must_use]
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
     }
 }
 
 /// The JSON Schema of `T`, without the `$schema` meta key.
+/// ADK's note for the model on long-running tools.
+const LONG_RUNNING_NOTE: &str = "NOTE: This is a long-running operation. Do not call this tool again if it has already returned some intermediate or pending status.";
+
 fn parameters_schema<T: JsonSchema>() -> Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(T)).unwrap_or(Value::Null);
     if let Some(obj) = schema.as_object_mut() {
@@ -117,7 +194,30 @@ impl Tool for FunctionTool {
     }
 
     fn run(&self, ctx: ToolContext, args: JsonObject) -> BoxFuture<'_, Result<Value>> {
-        (self.handler)(ctx, args)
+        let Some(timeout) = self.timeout else {
+            return (self.handler)(ctx, args);
+        };
+        let expired = ctx.invocation().platform().sleep(timeout);
+        let call = (self.handler)(ctx, args);
+        Box::pin(async move {
+            match select(call, expired).await {
+                Either::Left((result, _)) => result,
+                Either::Right(_) => Err(Error::Timeout(timeout)),
+            }
+        })
+    }
+
+    fn is_long_running(&self) -> bool {
+        self.long_running
+    }
+
+    fn requires_confirmation<'a>(
+        &'a self,
+        _ctx: &'a ToolContext,
+        args: &'a JsonObject,
+    ) -> BoxFuture<'a, Result<bool>> {
+        let needed = self.confirm.as_ref().is_some_and(|f| f(args));
+        Box::pin(async move { Ok(needed) })
     }
 }
 

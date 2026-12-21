@@ -110,6 +110,7 @@ SDKs, is listed under
 | [`custom_agent`](https://github.com/obstinix/adk-rust/blob/main/examples/custom_agent.rs) | Hand-written agents and state between them | nothing |
 | [`graph_approval`](https://github.com/obstinix/adk-rust/blob/main/examples/graph_approval.rs) | A graph workflow that pauses for approval | nothing |
 | [`weather`](https://github.com/obstinix/adk-rust/blob/main/examples/weather.rs) | An LLM agent with a function tool | `GEMINI_API_KEY` |
+| [`approve_refund`](https://github.com/obstinix/adk-rust/blob/main/examples/approve_refund.rs) | A tool that asks before it runs | `GEMINI_API_KEY` |
 | [`sequential`](https://github.com/obstinix/adk-rust/blob/main/examples/sequential.rs) | A two-agent pipeline | `GEMINI_API_KEY` |
 
 ```sh

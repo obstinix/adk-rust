@@ -8,7 +8,7 @@ wildcard arm.
 |---|---|---|
 | `SessionNotFound` | The addressed session does not exist. | `auto_create_session(false)` and a new session id |
 | `SessionAlreadyExists` | `create_session` with an id already in use. | |
-| `InvalidArgument` | A value the API does not accept. | an invalid agent, tool or node name; a broken graph; a setting the model provider refuses |
+| `InvalidArgument` | A value the API does not accept. | an answer to a call that is not in the session; an invalid agent, tool or node name; a broken graph; a setting the model provider refuses |
 | `Serialization` | JSON could not be read or written. | a malformed eval file |
 | `Configuration` | Missing or unusable configuration. | no API key; no artifact service; a missing `{key}` in an instruction |
 | `Api { provider, status, code, message }` | A provider answered with an HTTP error. | a wrong model name, an expired key, rate limits |
@@ -18,9 +18,15 @@ wildcard arm.
 | `Storage` | A database or the file system failed. | |
 | `Node { node, source }` | A graph node failed after any retries. | |
 | `Workflow` | A graph rule was broken, or a reply answers no open request. | two outputs from one node |
-| `Timeout` | An operation took longer than allowed. | a graph node's `timeout` |
+| `Timeout` | An operation took longer than allowed. | the `timeout` of a graph node |
+| `SessionBusy { session_id }` | Another turn is running in the session. | a double click; see [one turn at a time](../runtime/index.md#one-turn-per-session-at-a-time) |
+| `InputRequired { agent, requests }` | The agent waits for the user instead of replying. | `Runner::ask` with a tool that [needs approval](../tools/confirmation.md) |
 | `LimitExceeded` | A configured limit was reached. | `max_llm_calls` |
 | `Other` | An error from your code: a tool, callback or custom agent. | `Error::other(e)` |
+
+`Error::is_transient()` is `true` for errors that may pass: a broken
+connection, a timeout, or a provider that is overloaded. Model clients have
+[already retried](../models/index.md#retries) by then.
 
 ## Errors that do not fail the turn
 

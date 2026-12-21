@@ -7,6 +7,43 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
 
 ## [Unreleased]
 
+### Added
+
+- Tool confirmation, compatible with ADK: `FunctionTool::require_confirmation`
+  and `require_confirmation_if`, `LlmAgentBuilder::confirm_tools` for any tool,
+  `ToolContext::request_confirmation` and `tool_confirmation`,
+  `Event::confirmation_requests`, `Session::confirmation_requests`,
+  `ConfirmationRequest::{approve, reject, respond}`.
+- Long-running tools: `FunctionTool::long_running`, `Tool::is_long_running`.
+- `FunctionTool::timeout`.
+- `SequentialAgent`, `LoopAgent` and `ParallelAgent` stop when a sub-agent
+  waits for the user and continue from it. Custom agents can do the same with
+  `Agent::resumes_sub_agents` and `InvocationContext::resumes`.
+- `RunnerBuilder::busy_session`: a second turn in a busy session fails with
+  `Error::SessionBusy` or waits, instead of corrupting the history.
+- Retries in the Gemini and OpenAI-compatible clients (`.retry(policy)`), which
+  honor the provider's `retry-after`; a 10 s connect timeout;
+  `Error::is_transient`; `RetryPolicy::none`.
+- The core builds for `wasm32-unknown-unknown` and runs in a browser.
+
+### Changed
+
+- `Runner::ask` fails with `Error::InputRequired` when an agent waits for the
+  user.
+- A message that answers an unknown function call fails with
+  `Error::InvalidArgument` and is not stored.
+- Function call ids made up by adkit are sent to every provider but Gemini.
+
+### Fixed
+
+- A turn that was dropped while a tool ran left a call without a response in
+  the session, and OpenAI, Claude and Gemini rejected every later request. The
+  same call blocked compaction for good.
+- Two calls to the same function in one response could get the same id with
+  OpenAI-compatible servers and Claude.
+- The connection to the model stayed open while tools ran.
+- Building a request copied every event of the session.
+
 ## [0.2.0] - 2026-12-21
 
 The first version intended for crates.io (0.1.0 was never published). Adds

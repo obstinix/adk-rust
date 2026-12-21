@@ -34,6 +34,7 @@ pub use sql::SqlSessionService;
 
 use crate::Result;
 use crate::platform::Timestamp;
+use crate::tool::ConfirmationRequest;
 
 /// Prefix of application-scoped state keys.
 pub const APP_PREFIX: &str = "app:";
@@ -131,6 +132,13 @@ impl Session {
     /// The session's address.
     pub fn key(&self) -> SessionKey {
         SessionKey::new(&self.app_name, &self.user_id, &self.id)
+    }
+
+    /// Tool calls the user has been asked to confirm and has not answered,
+    /// oldest first. Lets an application show the question again after a
+    /// restart.
+    pub fn confirmation_requests(&self) -> Vec<ConfirmationRequest> {
+        crate::tool::pending_confirmations(&self.events)
     }
 }
 

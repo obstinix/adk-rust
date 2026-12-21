@@ -44,6 +44,14 @@ escalates, `max_iterations` passes, a sub-agent fails, or the invocation ends.
 Always set `max_iterations`: a model that never calls `exit_loop` would
 otherwise loop until `max_llm_calls` stops the turn.
 
+## Waiting for the user
+
+When a sub-agent stops for [approval or a long-running
+tool](../tools/confirmation.md), a sequence or loop stops with it. The user's
+answer continues from that sub-agent; the ones before it do not run again. In
+a `ParallelAgent` the other branches finish first, and only the waiting one
+continues. A loop counts its passes from the start again.
+
 ## Callbacks
 
 Workflow agents accept `before_agent` and `after_agent` callbacks, with the
@@ -53,5 +61,5 @@ same meaning as on [LLM agents](callbacks.md).
 
 Workflow agents cover fixed sequences, fan-out and loops of agents. When the
 next step depends on a result (routes), steps must wait for several others
-(joins), or the process pauses for a person, use a
+(joins), or a step is a question to a person, use a
 [graph workflow](../graphs/index.md).

@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::workflow::{Graph, Route};
 use super::{Node, NodeContext, START};
-use crate::agent::{EventStream, InvocationContext};
+use crate::agent::{EventStream, InvocationContext, OpenCalls};
 use crate::session::{Event, NodeInfo};
 use crate::types::Content;
 use crate::{Error, Result};
@@ -91,7 +91,7 @@ struct Live {
     activation: Activation,
     output: Option<Value>,
     routes: Option<Vec<String>>,
-    interrupts: BTreeSet<String>,
+    interrupts: OpenCalls,
     /// A broken rule, reported when the activation ends.
     broken: Option<String>,
     retrying: bool,
@@ -354,7 +354,7 @@ impl Run {
                 activation,
                 output: None,
                 routes: None,
-                interrupts: BTreeSet::new(),
+                interrupts: OpenCalls::default(),
                 broken: None,
                 retrying: false,
             },
@@ -404,8 +404,7 @@ impl Run {
                     live.routes = Some(routes);
                 }
             }
-            live.interrupts
-                .extend(event.long_running_tool_ids.iter().cloned());
+            live.interrupts.observe(&event);
         }
         Some(event)
     }
@@ -427,7 +426,7 @@ impl Run {
             let retry = self.graph.nodes[i]
                 .retry
                 .as_ref()
-                .filter(|p| p.should_retry(&error, failed))
+                .filter(|p| p.should_retry(&error, failed, |e| !matches!(e, Error::Workflow(_))))
                 .map(|p| p.delay(failed));
             let Some(delay) = retry else {
                 return Err(Error::Node {
@@ -457,7 +456,7 @@ impl Run {
         if !live.interrupts.is_empty() {
             let ns = self.node_state(i);
             ns.status = Status::Waiting;
-            ns.interrupts = live.interrupts;
+            ns.interrupts = live.interrupts.into_ids();
             ns.failed_attempts = 0;
         } else {
             let ns = self.node_state(i);

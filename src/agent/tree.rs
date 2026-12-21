@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::Agent;
 use crate::session::Event;
+use crate::types::Content;
 
 /// The agent named `name` in the tree rooted at `root`.
 pub(crate) fn find_agent(root: &Arc<dyn Agent>, name: &str) -> Option<Arc<dyn Agent>> {
@@ -114,4 +115,46 @@ pub(crate) fn agent_to_run(root: &Arc<dyn Agent>, events: &[Event]) -> Arc<dyn A
         }
     }
     root.clone()
+}
+
+/// Who continues when `message` answers function calls from earlier turns:
+/// the agent to run, and the names of the agents that made the calls.
+///
+/// The agent is the one that made the call or, when it is part of a
+/// workflow that can continue from it, that workflow.
+pub(crate) fn agent_to_resume(
+    root: &Arc<dyn Agent>,
+    events: &[Event],
+    message: &Content,
+) -> Option<(Arc<dyn Agent>, Vec<String>)> {
+    let mut callers: Vec<Arc<dyn Agent>> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    for id in message.function_responses().filter_map(|r| r.id.as_ref()) {
+        let Some(event) = events
+            .iter()
+            .rev()
+            .find(|e| e.function_calls().any(|c| c.id.as_ref() == Some(id)))
+        else {
+            continue;
+        };
+        // An agent inside a graph node is not in the tree; its workflow is.
+        let workflow = || event.node_info.as_ref()?.path.split('/').next();
+        let caller = find_agent(root, &event.author).or_else(|| find_agent(root, workflow()?));
+        if let Some(caller) = caller {
+            // Inside a node, a workflow agent looks for the author itself.
+            names.push(event.author.clone());
+            names.push(caller.name().to_owned());
+            if callers.iter().all(|c| c.name() != caller.name()) {
+                callers.push(caller);
+            }
+        }
+    }
+    let mut agent = callers.first()?.clone();
+    while let Some(parent) = find_parent(root, agent.name()) {
+        if !parent.resumes_sub_agents() {
+            break;
+        }
+        agent = parent;
+    }
+    Some((agent, names))
 }

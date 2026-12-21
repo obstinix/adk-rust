@@ -13,6 +13,7 @@ mod llm;
 pub(crate) mod tree;
 mod workflow;
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -25,6 +26,8 @@ pub(crate) use context::NodeTurn;
 pub use context::{CallbackContext, InvocationContext, RunConfig, StreamingMode, ToolContext};
 pub(crate) use context::{Services, SessionHandle};
 pub use custom::FnAgent;
+#[cfg(feature = "gemini")]
+pub(crate) use llm::GENERATED_CALL_ID_PREFIX;
 pub use llm::{BeforeModel, BeforeTool, IncludeContents, LlmAgent, LlmAgentBuilder, ToolCall};
 pub use workflow::{
     LoopAgent, LoopAgentBuilder, ParallelAgent, ParallelAgentBuilder, SequentialAgent,
@@ -62,6 +65,17 @@ pub trait Agent: Send + Sync + 'static {
     /// transferred *to*. [`LlmAgent`] returns its policy.
     fn transfer_policy(&self) -> Option<TransferPolicy> {
         None
+    }
+
+    /// Whether the agent can continue from one of its sub-agents (default:
+    /// no).
+    ///
+    /// When the user answers a function call that a sub-agent made in an
+    /// earlier turn, the runner runs the sub-agent, or this agent if it
+    /// returns `true`. [`InvocationContext::resumes`] then tells which
+    /// sub-agent to start from.
+    fn resumes_sub_agents(&self) -> bool {
+        false
     }
 
     /// Runs the agent. Events without an author are attributed to the agent.
@@ -176,6 +190,31 @@ where
             yield event;
         }
     })
+}
+
+/// The long-running calls that a run has made and not answered itself. If
+/// any are left when it ends, it waits for the user.
+#[derive(Debug, Default)]
+pub(crate) struct OpenCalls(BTreeSet<String>);
+
+impl OpenCalls {
+    pub(crate) fn observe(&mut self, event: &Event) {
+        if event.partial {
+            return;
+        }
+        for id in event.function_responses().filter_map(|r| r.id.as_ref()) {
+            self.0.remove(id);
+        }
+        self.0.extend(event.long_running_tool_ids.iter().cloned());
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn into_ids(self) -> BTreeSet<String> {
+        self.0
+    }
 }
 
 /// Runs `agent` inside an `invoke_agent` span, attributing its author-less

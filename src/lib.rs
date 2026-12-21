@@ -20,8 +20,8 @@
 //! - [`platform`]: injectable clock and id sources for reproducible tests.
 //! - [`tool`]: the [`Tool`](tool::Tool) trait, typed
 //!   [`FunctionTool`](tool::FunctionTool)s, [`AgentTool`](tool::AgentTool),
-//!   [`ExitLoopTool`](tool::ExitLoopTool) and the
-//!   [`Toolset`](tool::Toolset) trait.
+//!   [`ExitLoopTool`](tool::ExitLoopTool), the [`Toolset`](tool::Toolset)
+//!   trait, and tools that [ask the user first](tool#asking-first).
 //! - `mcp` (feature `mcp`): tools from MCP servers.
 //! - [`agent`]: the [`Agent`](agent::Agent) trait,
 //!   [`LlmAgent`](agent::LlmAgent) (instructions, tools, callbacks),
@@ -82,12 +82,14 @@ pub mod memory;
 pub mod model;
 pub mod platform;
 pub mod plugin;
+mod retry;
 pub mod runner;
 pub mod session;
 pub mod telemetry;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod tool;
+mod turns;
 pub mod types;
 
 pub use error::{Error, Result};

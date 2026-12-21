@@ -8,6 +8,7 @@ use futures::StreamExt;
 
 use super::sse::SseDecoder;
 use super::{LlmResponse, LlmResponseStream};
+use crate::retry::RetryPolicy;
 use crate::{Error, Result};
 
 /// A credential that never appears in `Debug` output.
@@ -20,20 +21,112 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// The given client, or a new one with the `adkit` user agent and an
-/// optional whole-request timeout.
-pub(super) fn client(
-    given: Option<reqwest::Client>,
-    timeout: Option<Duration>,
-) -> Result<reqwest::Client> {
-    if let Some(c) = given {
-        return Ok(c);
+/// How long to wait for a connection, unless the caller brings a client.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Largest error body read.
+const MAX_ERROR_BYTES: usize = 64 * 1024;
+
+/// Sends requests to one provider and retries those that fail in passing.
+#[derive(Debug)]
+pub(super) struct Http {
+    client: reqwest::Client,
+    retry: RetryPolicy,
+    /// Reads the provider's error format.
+    api_error: fn(u16, &[u8]) -> Error,
+}
+
+impl Http {
+    /// Uses the `given` client, or a new one with the `adkit` user agent and
+    /// an optional whole-request timeout.
+    pub(super) fn new(
+        given: Option<reqwest::Client>,
+        timeout: Option<Duration>,
+        retry: Option<RetryPolicy>,
+        api_error: fn(u16, &[u8]) -> Error,
+    ) -> Result<Self> {
+        let client = match given {
+            Some(c) => c,
+            None => {
+                let mut b = reqwest::Client::builder()
+                    .user_agent(concat!("adkit/", env!("CARGO_PKG_VERSION")))
+                    .connect_timeout(CONNECT_TIMEOUT);
+                if let Some(t) = timeout {
+                    b = b.timeout(t);
+                }
+                b.build().map_err(|e| Error::Transport(Box::new(e)))?
+            }
+        };
+        Ok(Http {
+            client,
+            retry: retry.unwrap_or_else(default_retry),
+            api_error,
+        })
     }
-    let mut b = reqwest::Client::builder().user_agent(concat!("adkit/", env!("CARGO_PKG_VERSION")));
-    if let Some(t) = timeout {
-        b = b.timeout(t);
+
+    pub(super) fn post(&self, url: String) -> reqwest::RequestBuilder {
+        self.client
+            .post(url)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
     }
-    b.build().map_err(|e| Error::Transport(Box::new(e)))
+
+    /// Sends `request` until it succeeds, fails for good or runs out of
+    /// attempts. Only the response head has arrived when this returns, so a
+    /// response that has started to stream is never requested again.
+    pub(super) async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let mut failed = 0;
+        loop {
+            let attempt = request.try_clone().ok_or_else(|| {
+                Error::InvalidArgument("the request body cannot be sent twice".into())
+            })?;
+            let (error, asked) = match attempt.send().await {
+                Ok(r) if r.status().is_success() => return Ok(r),
+                Ok(r) => {
+                    let status = r.status().as_u16();
+                    let header = retry_after(r.headers());
+                    let body = read_limited(r, MAX_ERROR_BYTES).await.unwrap_or_default();
+                    let asked = header.or_else(|| retry_info(&body));
+                    ((self.api_error)(status, &body), asked)
+                }
+                Err(e) => (transport(e), None),
+            };
+            failed += 1;
+            // A provider that asks for a longer wait than the policy allows
+            // would only refuse again: report the error now.
+            let too_long = asked.is_some_and(|d| d > self.retry.longest_delay());
+            if too_long || !self.retry.should_retry(&error, failed, Error::is_transient) {
+                return Err(error);
+            }
+            let delay = asked.unwrap_or_else(|| self.retry.delay(failed));
+            tracing::warn!(attempt = failed, ?delay, error = %error, "model request failed; retrying");
+            futures_timer::Delay::new(delay).await;
+        }
+    }
+}
+
+fn default_retry() -> RetryPolicy {
+    RetryPolicy::new()
+        .max_attempts(3)
+        .initial_delay(Duration::from_millis(500))
+        .max_delay(Duration::from_secs(30))
+        .jitter(0.25)
+}
+
+/// The wait asked for by `retry-after-ms` or by `retry-after` in seconds.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let number =
+        |name: &str| -> Option<f64> { headers.get(name)?.to_str().ok()?.trim().parse().ok() };
+    let seconds = number("retry-after-ms")
+        .map(|ms| ms / 1000.0)
+        .or_else(|| number("retry-after"))?;
+    Duration::try_from_secs_f64(seconds).ok()
+}
+
+/// The wait in the `google.rpc.RetryInfo` detail of a Google API error.
+fn retry_info(body: &[u8]) -> Option<Duration> {
+    let body: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let details = body.pointer("/error/details")?.as_array()?;
+    let delay = details.iter().find_map(|d| d.get("retryDelay")?.as_str())?;
+    Duration::try_from_secs_f64(delay.strip_suffix('s')?.parse().ok()?).ok()
 }
 
 pub(super) fn transport(e: reqwest::Error) -> Error {
