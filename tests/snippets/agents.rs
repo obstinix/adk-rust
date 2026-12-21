@@ -320,3 +320,106 @@ pub mod trait_agent {
         );
     }
 }
+
+pub mod composing {
+    // --8<-- [start:compose]
+    use adkit::prelude::*;
+
+    /// Two specialists answer at the same time, then an editor writes one text
+    /// from what they found.
+    fn briefing(model: impl Model + Clone) -> adkit::Result<SequentialAgent> {
+        let specialist = |name: &str, topic: &str| {
+            LlmAgent::builder(name)
+                .model(model.clone())
+                .instruction(format!("List the {topic} of the user's idea."))
+                .output_key(name) // keeps the reply in session state
+                .build()
+        };
+        let editor = LlmAgent::builder("editor")
+            .model(model.clone())
+            .instruction("Write a one-page briefing. Risks: {risks} Costs: {costs}")
+            .build()?;
+        let research = ParallelAgent::builder("research")
+            .sub_agent(specialist("risks", "risks")?)
+            .sub_agent(specialist("costs", "costs")?)
+            .build()?;
+        SequentialAgent::builder("briefing")
+            .sub_agent(research)
+            .sub_agent(editor)
+            .build()
+    }
+    // --8<-- [end:compose]
+
+    #[tokio::test]
+    async fn the_editor_reads_both() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m")
+            .reply_text("Found.")
+            .reply_text("Found.")
+            .reply_text("The briefing.");
+        let runner = Runner::builder("app", briefing(model.clone())?).build()?;
+        assert_eq!(runner.ask("u", "s", "A tea shop").await?, "The briefing.");
+        assert_eq!(
+            model.requests()[2]
+                .system_instruction
+                .as_ref()
+                .unwrap()
+                .text(),
+            "Write a one-page briefing. Risks: Found. Costs: Found."
+        );
+        Ok(())
+    }
+}
+
+pub mod routing {
+    // --8<-- [start:router]
+    use adkit::prelude::*;
+    use futures::{StreamExt, stream};
+    use std::sync::Arc;
+
+    /// Sends the turn to one of two agents. The code decides, not a model.
+    struct ByPlan {
+        agents: [Arc<dyn Agent>; 2], // free, paid
+    }
+
+    impl Agent for ByPlan {
+        fn name(&self) -> &str {
+            "by_plan"
+        }
+
+        // Listing them makes their names known to the whole agent tree.
+        fn sub_agents(&self) -> &[Arc<dyn Agent>] {
+            &self.agents
+        }
+
+        fn run(&self, ctx: InvocationContext) -> EventStream {
+            let paid = ctx.state("user:plan").is_some_and(|plan| plan == "paid");
+            let chosen = self.agents[usize::from(paid)].clone();
+            chosen.run(ctx.with_agent(chosen.clone()))
+        }
+    }
+    // --8<-- [end:router]
+
+    #[tokio::test]
+    async fn the_plan_decides() -> adkit::Result<()> {
+        let says = |name: &str, text: &'static str| {
+            FnAgent::new(name, move |ctx: InvocationContext| {
+                let event = ctx.new_event().with_content(Content::model(text));
+                stream::once(async move { Ok(event) }).boxed()
+            })
+        };
+        let router = ByPlan {
+            agents: [
+                Arc::new(says("free", "Free plan.")?),
+                Arc::new(says("paid", "Paid plan.")?),
+            ],
+        };
+        let runner = Runner::builder("app", router).build()?;
+        assert_eq!(runner.ask("ada", "s1", "hi").await?, "Free plan.");
+        let request = CreateSessionRequest::new("app", "bo")
+            .with_session_id("s")
+            .with_state("user:plan", "paid");
+        runner.session_service().create_session(request).await?;
+        assert_eq!(runner.ask("bo", "s", "hi").await?, "Paid plan.");
+        Ok(())
+    }
+}

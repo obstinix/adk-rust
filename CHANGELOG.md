@@ -25,6 +25,9 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
   honor the provider's `retry-after`; a 10 s connect timeout;
   `Error::is_transient`; `RetryPolicy::none`.
 - The core builds for `wasm32-unknown-unknown` and runs in a browser.
+- Documentation: an API reference on the site, generated from the source;
+  guides to the architecture, events and error handling; examples on 41 items
+  of the API.
 
 ### Changed
 

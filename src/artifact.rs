@@ -169,6 +169,22 @@ fn validate_artifact(part: &Part) -> Result<()> {
 }
 
 /// Keeps artifacts in memory. Data is lost when the value is dropped.
+///
+/// ```
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::artifact::{ArtifactKey, ArtifactService, InMemoryArtifactService};
+/// use adkit::types::Part;
+///
+/// let artifacts = InMemoryArtifactService::new();
+/// let key = ArtifactKey::new("app", "ada", "session-1", "report.txt");
+/// assert_eq!(artifacts.save_artifact(key.clone(), Part::text("Draft")).await?, 0);
+/// assert_eq!(artifacts.save_artifact(key.clone(), Part::text("Final")).await?, 1);
+/// let latest = artifacts.load_artifact(key, None).await?;
+/// assert_eq!(latest.unwrap().as_text(), Some("Final"));
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Default)]
 pub struct InMemoryArtifactService {
     artifacts: Mutex<BTreeMap<Location, Vec<Part>>>,

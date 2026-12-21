@@ -73,6 +73,26 @@ pub trait MemoryService: Send + Sync + 'static {
 /// and digits, compared case-insensitively. Meant for tests and prototypes;
 /// unlike ADK Python's version it does not split mixed-script words (for
 /// example Japanese text with embedded Latin words).
+///
+/// ```
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::memory::{InMemoryMemoryService, MemoryService};
+/// use adkit::prelude::*;
+///
+/// let sessions = InMemorySessionService::new();
+/// let mut session = sessions.create_session(CreateSessionRequest::new("app", "ada")).await?;
+/// let said = Event::new(&Platform::system(), "turn-1", "user")
+///     .with_content(Content::user("I am allergic to nuts."));
+/// sessions.append_event(&mut session, said).await?;
+///
+/// let memory = InMemoryMemoryService::new();
+/// memory.add_session_to_memory(session).await?;
+/// let found = memory.search_memory("app".into(), "ada".into(), "allergic".into()).await?;
+/// assert_eq!(found[0].content.text(), "I am allergic to nuts.");
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Default)]
 pub struct InMemoryMemoryService {
     /// `(app, user)` → session id → that session's remembered events.

@@ -34,6 +34,15 @@ pub enum StreamingMode {
 }
 
 /// Settings for one [`Runner`](crate::runner::Runner) invocation.
+///
+/// ```
+/// use adkit::agent::{RunConfig, StreamingMode};
+///
+/// let config = RunConfig::default()
+///     .streaming(StreamingMode::Sse)
+///     .max_llm_calls(20);
+/// assert_eq!(config.max_llm_calls, 20);
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RunConfig {
@@ -421,6 +430,21 @@ impl InvocationContext {
 ///
 /// One context type serves tools and every callback, as in ADK Go 2.x.
 /// Cloning shares the recorded actions.
+///
+/// ```
+/// use adkit::tool::{FunctionTool, ToolContext};
+///
+/// let visits = FunctionTool::new(
+///     "count_visit",
+///     "Counts a visit.",
+///     |_: serde_json::Value, ctx: ToolContext| async move {
+///         let visits = ctx.state("user:visits").and_then(|v| v.as_u64()).unwrap_or(0) + 1;
+///         ctx.set_state("user:visits", visits);
+///         Ok(visits)
+///     },
+/// )?;
+/// # Ok::<(), adkit::Error>(())
+/// ```
 #[derive(Clone)]
 pub struct CallbackContext {
     invocation: InvocationContext,

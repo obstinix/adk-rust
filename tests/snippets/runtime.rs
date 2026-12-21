@@ -132,3 +132,86 @@ pub mod plugins {
         assert_eq!(calls.load(Ordering::Relaxed), 1);
     }
 }
+
+pub mod runner {
+    use adkit::prelude::*;
+
+    // --8<-- [start:runner]
+    use adkit::artifact::InMemoryArtifactService;
+    use adkit::memory::InMemoryMemoryService;
+    use adkit::runner::BusySession;
+
+    fn support_runner(agent: LlmAgent) -> adkit::Result<Runner> {
+        Runner::builder("support_app", agent)
+            .session_service(InMemorySessionService::new()) // the default
+            .artifact_service(InMemoryArtifactService::new()) // files agents save
+            .memory_service(InMemoryMemoryService::new()) // past sessions
+            .busy_session(BusySession::Wait) // queue turns of one session
+            .build()
+    }
+    // --8<-- [end:runner]
+
+    // --8<-- [start:run-config]
+    async fn bounded(runner: &Runner, text: &str) -> adkit::Result<Vec<Event>> {
+        use futures::TryStreamExt;
+        let config = RunConfig::default().max_llm_calls(8);
+        let turn = runner.run_with_config("ada", "s1", Content::user(text), config);
+        turn.try_collect().await // Err(Error::LimitExceeded) at the ninth call
+    }
+    // --8<-- [end:run-config]
+
+    #[tokio::test]
+    async fn the_ninth_call_fails() -> adkit::Result<()> {
+        let mut model = adkit::testing::MockModel::new("m");
+        for _ in 0..9 {
+            model = model.reply_function_call("again", Default::default());
+        }
+        let again = FunctionTool::new(
+            "again",
+            "Again.",
+            |_: serde_json::Value, _: ToolContext| async { Ok("more") },
+        )?;
+        let agent = LlmAgent::builder("a")
+            .model(model.clone())
+            .tool(again)
+            .build()?;
+        let runner = support_runner(agent)?;
+        let error = bounded(&runner, "go").await.unwrap_err();
+        assert!(matches!(error, adkit::Error::LimitExceeded(_)), "{error}");
+        assert_eq!(model.requests().len(), 8);
+        Ok(())
+    }
+}
+
+pub mod disconnects {
+    use adkit::prelude::*;
+
+    // --8<-- [start:done]
+    /// A tool that hands work to a task of its own, which stops with the turn.
+    fn indexer() -> adkit::Result<FunctionTool> {
+        FunctionTool::new(
+            "index_folder",
+            "Indexes a folder.",
+            |_: serde_json::Value, ctx: ToolContext| async move {
+                let stopped = ctx.invocation().done();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        () = stopped => {} // the turn ended or was cancelled
+                        () = index_everything() => {}
+                    }
+                });
+                Ok("indexing")
+            },
+        )
+    }
+    // --8<-- [end:done]
+
+    async fn index_everything() {
+        std::future::pending::<()>().await;
+    }
+
+    #[test]
+    fn builds() {
+        indexer().unwrap();
+    }
+}

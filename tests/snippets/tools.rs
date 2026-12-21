@@ -260,3 +260,194 @@ pub mod long_running {
         Ok(())
     }
 }
+
+pub mod by_hand {
+    // --8<-- [start:tool-trait]
+    use adkit::prelude::*;
+    use adkit::types::JsonObject;
+    use futures::future::BoxFuture;
+    use serde_json::{Value, json};
+
+    /// Runs a named report. The names, and so the schema, are known only when
+    /// the program starts.
+    struct ReportTool {
+        reports: Vec<String>,
+    }
+
+    impl Tool for ReportTool {
+        fn name(&self) -> &str {
+            "run_report"
+        }
+
+        fn declaration(&self) -> FunctionDeclaration {
+            FunctionDeclaration::new("run_report", "Runs one of the saved reports.")
+                .with_parameters(json!({
+                    "type": "object",
+                    "properties": { "report": { "type": "string", "enum": self.reports } },
+                    "required": ["report"],
+                }))
+        }
+
+        fn run(&self, ctx: ToolContext, args: JsonObject) -> BoxFuture<'_, adkit::Result<Value>> {
+            Box::pin(async move {
+                let report = args
+                    .get("report")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !self.reports.iter().any(|r| r == report) {
+                    return Err(adkit::Error::InvalidArgument(format!(
+                        "no report {report:?}"
+                    )));
+                }
+                ctx.set_state("last_report", report);
+                Ok(json!({ "report": report, "rows": 12 }))
+            })
+        }
+    }
+    // --8<-- [end:tool-trait]
+
+    // --8<-- [start:toolset]
+    use adkit::tool::Toolset;
+    use std::sync::Arc;
+
+    /// Offers the report tool only to signed-in users.
+    struct Reports {
+        tool: Arc<dyn Tool>,
+    }
+
+    impl Toolset for Reports {
+        fn tools<'a>(
+            &'a self,
+            ctx: &'a ToolContext,
+        ) -> BoxFuture<'a, adkit::Result<Vec<Arc<dyn Tool>>>> {
+            Box::pin(async move {
+                let signed_in = ctx.state("user:signed_in") == Some(json!(true));
+                Ok(if signed_in {
+                    vec![self.tool.clone()]
+                } else {
+                    Vec::new()
+                })
+            })
+        }
+    }
+    // --8<-- [end:toolset]
+
+    #[tokio::test]
+    async fn offered_after_signing_in() -> adkit::Result<()> {
+        let call = json!({"report": "sales"}).as_object().unwrap().clone();
+        let model = adkit::testing::MockModel::new("m")
+            .reply_text("Please sign in.")
+            .reply_function_call("run_report", call)
+            .reply_text("12 rows.");
+        let tool = Arc::new(ReportTool {
+            reports: vec!["sales".into()],
+        });
+        let agent = LlmAgent::builder("analyst")
+            .model(model.clone())
+            .toolset(Reports { tool })
+            .build()?;
+        let runner = Runner::builder("app", agent).build()?;
+        runner.ask("ada", "s1", "Run sales").await?;
+        assert!(model.requests()[0].tools.is_empty());
+
+        let signed_in = CreateSessionRequest::new("app", "ada")
+            .with_session_id("s2")
+            .with_state("user:signed_in", true);
+        runner.session_service().create_session(signed_in).await?;
+        assert_eq!(runner.ask("ada", "s2", "Run sales").await?, "12 rows.");
+        assert_eq!(model.requests()[1].tools[0].name, "run_report");
+        Ok(())
+    }
+}
+
+pub mod built_in {
+    use adkit::prelude::*;
+    use adkit::testing::MockModel;
+
+    // --8<-- [start:exit-loop]
+    fn polish(writer: LlmAgent, model: impl Model) -> adkit::Result<LoopAgent> {
+        let critic = LlmAgent::builder("critic")
+            .model(model)
+            .instruction(
+                "Review the draft. If it needs no more changes, call exit_loop. \
+                 Otherwise list the changes.",
+            )
+            .tool(ExitLoopTool::new())
+            .build()?;
+        LoopAgent::builder("polish")
+            .sub_agent(writer)
+            .sub_agent(critic)
+            .max_iterations(5) // in case the critic is never satisfied
+            .build()
+    }
+    // --8<-- [end:exit-loop]
+
+    #[tokio::test]
+    async fn the_critic_ends_the_loop() -> adkit::Result<()> {
+        let writes = MockModel::new("w")
+            .reply_text("Draft 1")
+            .reply_text("Draft 2");
+        let reviews = MockModel::new("c")
+            .reply_text("Shorter.")
+            .reply_function_call("exit_loop", Default::default());
+        let writer = LlmAgent::builder("writer").model(writes.clone()).build()?;
+        let runner = Runner::builder("app", polish(writer, reviews.clone())?).build()?;
+        runner.ask("u", "s", "Write").await?;
+        assert_eq!((writes.remaining(), reviews.remaining()), (0, 0));
+        Ok(())
+    }
+
+    // --8<-- [start:preload]
+    use adkit::memory::InMemoryMemoryService;
+    use adkit::tool::{LoadArtifactsTool, LoadMemoryTool, PreloadMemoryTool};
+
+    fn helper(model: impl Model) -> adkit::Result<LlmAgent> {
+        LlmAgent::builder("helper")
+            .model(model)
+            .tool(PreloadMemoryTool::new()) // adds what fits the message, every time
+            .tool(LoadMemoryTool::new()) // lets the model search for more
+            .tool(LoadArtifactsTool::new()) // lets the model open the user's files
+            .build()
+    }
+    // --8<-- [end:preload]
+
+    #[tokio::test]
+    async fn preloaded_memories_precede_the_message() -> adkit::Result<()> {
+        use adkit::artifact::InMemoryArtifactService;
+        let model = MockModel::new("m").reply_text("Noted.").reply_text("Teal.");
+        let runner = Runner::builder("app", helper(model.clone())?)
+            .memory_service(InMemoryMemoryService::new())
+            .artifact_service(InMemoryArtifactService::new())
+            .build()?;
+        runner.ask("u", "s1", "My favourite colour is teal").await?;
+        let key = SessionKey::new("app", "u", "s1");
+        let old = runner
+            .session_service()
+            .get_session(GetSessionRequest::new(key))
+            .await?;
+        runner
+            .memory_service()
+            .unwrap()
+            .add_session_to_memory(old.unwrap())
+            .await?;
+        runner
+            .ask("u", "s2", "What is my favourite colour?")
+            .await?;
+
+        let request = &model.requests()[1];
+        let names: Vec<_> = request.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["load_memory", "load_artifacts"]); // preload_memory is not declared
+        let [memories, question] = request.contents.as_slice() else {
+            panic!("{request:?}")
+        };
+        assert_eq!(memories.role, Some(Role::User));
+        assert!(
+            memories.text().contains("<PAST_CONVERSATIONS>"),
+            "{}",
+            memories.text()
+        );
+        assert!(memories.text().contains("teal"));
+        assert_eq!(question.text(), "What is my favourite colour?");
+        Ok(())
+    }
+}

@@ -1,5 +1,6 @@
-//! Agents: the [`Agent`] trait, [`LlmAgent`], the workflow agent
-//! [`SequentialAgent`] and the closure-based [`FnAgent`].
+//! Agents: the [`Agent`] trait, [`LlmAgent`], the workflow agents
+//! [`SequentialAgent`], [`ParallelAgent`] and [`LoopAgent`], and the
+//! closure-based [`FnAgent`].
 //!
 //! An agent produces a stream of [`Event`]s. The
 //! [`Runner`](crate::runner::Runner) drives that stream and stores each

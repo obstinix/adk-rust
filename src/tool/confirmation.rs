@@ -16,6 +16,14 @@ const ORIGINAL_CALL: &str = "originalFunctionCall";
 const CONFIRMATION: &str = "toolConfirmation";
 
 /// A request to confirm a tool call, or the user's answer to it.
+///
+/// ```
+/// use adkit::tool::ToolConfirmation;
+///
+/// let question = ToolConfirmation::request("Send 40 invoices?");
+/// let answer = ToolConfirmation::answer(true);
+/// assert!(!question.confirmed && answer.confirmed);
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

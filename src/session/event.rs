@@ -28,6 +28,18 @@ pub type StateDelta = BTreeMap<String, Value>;
 ///
 /// The JSON form uses ADK's camelCase field names. Fields this version does
 /// not model are ignored when reading.
+///
+/// ```
+/// use adkit::{Content, Event, platform::Platform};
+///
+/// let event = Event::new(&Platform::system(), "turn-1", "assistant")
+///     .with_content(Content::model("Your order has shipped."))
+///     .with_state("order_status", "shipped");
+///
+/// assert_eq!(event.text(), "Your order has shipped.");
+/// assert_eq!(event.actions.state_delta["order_status"], "shipped");
+/// assert!(event.is_final_response());
+/// ```
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

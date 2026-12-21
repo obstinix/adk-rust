@@ -20,6 +20,24 @@ type StateMap = BTreeMap<String, Value>;
 /// Suitable for tests, examples and single-process applications. Stored data
 /// is copied in and out, so changing a returned [`Session`] does not change
 /// what is stored. Sessions are listed in session-id order.
+///
+/// ```
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::prelude::*;
+///
+/// let sessions = InMemorySessionService::new();
+/// let mut session = sessions
+///     .create_session(CreateSessionRequest::new("app", "ada").with_state("topic", "tea"))
+///     .await?;
+/// let event = Event::new(&Platform::system(), "turn-1", "user").with_content(Content::user("Hi"));
+/// sessions.append_event(&mut session, event).await?;
+///
+/// let stored = sessions.get_session(GetSessionRequest::new(session.key())).await?;
+/// assert_eq!(stored, Some(session));
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Debug, Default)]
 pub struct InMemorySessionService {
     platform: Platform,

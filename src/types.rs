@@ -23,6 +23,18 @@ pub enum Role {
 }
 
 /// A message: an ordered list of [`Part`]s with an optional [`Role`].
+///
+/// ```
+/// use adkit::types::{Content, Part, Role};
+///
+/// let png = vec![0x89, 0x50, 0x4e, 0x47];
+/// let message = Content::new(
+///     Role::User,
+///     [Part::text("What is this?"), Part::inline_data("image/png", png)],
+/// );
+/// assert_eq!(message.text(), "What is this?");
+/// assert_eq!(Content::user("Hi").role, Some(Role::User));
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Content {

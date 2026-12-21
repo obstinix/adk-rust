@@ -1,4 +1,12 @@
 //! The crate-wide error type.
+//!
+//! Every fallible operation returns [`Result`]. Whether an error is worth
+//! another try is answered by [`Error::is_transient`]. Two kinds of failure
+//! do not surface here: a tool's error goes back to the model, and a model's
+//! refusal arrives as an event with
+//! [`error_code`](crate::session::Event::error_code) set
+//! ([`Runner::ask`](crate::runner::Runner::ask) turns it into
+//! [`Error::ModelError`]).
 
 /// A specialized [`Result`](std::result::Result) for `adkit` operations.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -7,6 +15,20 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 ///
 /// The enum is `#[non_exhaustive]`: new variants are added as new subsystems
 /// (models, tools, runners) land, so match it with a wildcard arm.
+///
+/// ```
+/// use adkit::Error;
+///
+/// fn message(error: &Error) -> &'static str {
+///     match error {
+///         Error::SessionBusy { .. } => "Still answering your last message.",
+///         Error::ModelError { .. } => "The model declined to answer.",
+///         e if e.is_transient() => "Please try again.",
+///         _ => "Something went wrong.",
+///     }
+/// }
+/// assert_eq!(message(&Error::other("disk full")), "Something went wrong.");
+/// ```
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {

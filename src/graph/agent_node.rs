@@ -27,6 +27,28 @@ use crate::types::Content;
 /// An agent node is always [rerun on resume](super::WorkflowBuilder::rerun_on_resume):
 /// when one of the agent's long-running tools pauses the workflow and the user
 /// answers, the agent runs again and sees its earlier calls and the answer.
+///
+/// ```
+/// # #[cfg(feature = "testing")]
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::agent::LlmAgent;
+/// use adkit::graph::{START, Workflow};
+/// # use adkit::testing::MockModel;
+///
+/// # let model = MockModel::new("mock");
+/// let drafter = LlmAgent::builder("drafter").model(model.clone()).build()?;
+/// let editor = LlmAgent::builder("editor").model(model).build()?;
+/// let writing = Workflow::builder("writing")
+///     .agent(drafter) // short for .node(AgentNode::new(drafter))
+///     .agent(editor)
+///     .chain([START, "drafter", "editor"])
+///     .build()?;
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "testing"))]
+/// # fn main() {}
+/// ```
 pub struct AgentNode {
     agent: Arc<dyn Agent>,
 }

@@ -165,3 +165,228 @@ pub mod compaction {
     }
     // --8<-- [end:compaction]
 }
+
+pub mod state {
+    use adkit::prelude::*;
+    use serde_json::json;
+
+    // --8<-- [start:state]
+    fn shop(model: impl Model) -> adkit::Result<LlmAgent> {
+        let add = FunctionTool::new(
+            "add_to_cart",
+            "Adds a product to the cart.",
+            |args: serde_json::Value, ctx: ToolContext| async move {
+                // Read, change, record. The change is stored with the tool's result.
+                let mut cart = ctx.state("cart").unwrap_or_else(|| json!([]));
+                if let Some(items) = cart.as_array_mut() {
+                    items.push(args["product"].clone());
+                }
+                ctx.set_state("cart", cart.clone());
+                Ok(json!({ "cart": cart }))
+            },
+        )?;
+        LlmAgent::builder("shop")
+            .model(model)
+            // The model sees the current cart on every call.
+            .instruction("Help the customer. Language: {user:language?}. Cart: {cart?}")
+            .tool(add)
+            .build()
+    }
+    // --8<-- [end:state]
+
+    #[tokio::test]
+    async fn the_next_call_sees_the_change() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m")
+            .reply_function_call(
+                "add_to_cart",
+                json!({"product": "tea"}).as_object().unwrap().clone(),
+            )
+            .reply_text("Added.");
+        let runner = Runner::builder("app", shop(model.clone())?).build()?;
+        runner.ask("ada", "s1", "Tea, please").await?;
+        let seen = |i: usize| {
+            model.requests()[i]
+                .system_instruction
+                .as_ref()
+                .unwrap()
+                .text()
+        };
+        assert_eq!(seen(0), "Help the customer. Language: . Cart: ");
+        assert_eq!(seen(1), "Help the customer. Language: . Cart: [\"tea\"]");
+        Ok(())
+    }
+}
+
+pub mod artifact_service {
+    #[tokio::test]
+    async fn versions() -> adkit::Result<()> {
+        // --8<-- [start:artifact-service]
+        use adkit::artifact::{ArtifactKey, ArtifactService, InMemoryArtifactService};
+        use adkit::types::Part;
+
+        let artifacts = InMemoryArtifactService::new();
+        let key = ArtifactKey::new("app", "ada", "s1", "report.txt");
+        assert_eq!(
+            artifacts
+                .save_artifact(key.clone(), Part::text("Draft"))
+                .await?,
+            0
+        );
+        assert_eq!(
+            artifacts
+                .save_artifact(key.clone(), Part::text("Final"))
+                .await?,
+            1
+        );
+
+        let latest = artifacts.load_artifact(key.clone(), None).await?;
+        assert_eq!(latest.unwrap().as_text(), Some("Final"));
+        let first = artifacts.load_artifact(key.clone(), Some(0)).await?;
+        assert_eq!(first.unwrap().as_text(), Some("Draft"));
+        assert_eq!(artifacts.list_versions(key).await?, [0, 1]);
+        // --8<-- [end:artifact-service]
+        Ok(())
+    }
+}
+
+pub mod own_memory {
+    // --8<-- [start:memory-service]
+    use adkit::memory::{MemoryEntry, MemoryService};
+    use adkit::prelude::*;
+    use futures::future::BoxFuture;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    /// Remembers only what users said, and returns the newest first. A real
+    /// one would embed the text and ask a vector store.
+    #[derive(Default)]
+    struct Notes {
+        by_user: Mutex<BTreeMap<(String, String), Vec<MemoryEntry>>>,
+    }
+
+    impl MemoryService for Notes {
+        fn add_session_to_memory(&self, session: Session) -> BoxFuture<'_, adkit::Result<()>> {
+            Box::pin(async move {
+                let mut by_user = self.by_user.lock().unwrap();
+                let notes = by_user
+                    .entry((session.app_name, session.user_id))
+                    .or_default();
+                for event in session.events.into_iter().filter(|e| e.author == "user") {
+                    // The same session may be added again: keep one entry per event.
+                    if notes.iter().any(|n| n.id.as_ref() == Some(&event.id)) {
+                        continue;
+                    }
+                    if let Some(content) = event.content {
+                        let mut note = MemoryEntry::new(content);
+                        note.author = Some(event.author);
+                        note.timestamp = Some(event.timestamp);
+                        note.id = Some(event.id);
+                        notes.push(note);
+                    }
+                }
+                Ok(())
+            })
+        }
+
+        fn search_memory(
+            &self,
+            app_name: String,
+            user_id: String,
+            query: String,
+        ) -> BoxFuture<'_, adkit::Result<Vec<MemoryEntry>>> {
+            Box::pin(async move {
+                let by_user = self.by_user.lock().unwrap();
+                let notes = by_user.get(&(app_name, user_id));
+                let hits = notes.into_iter().flatten().rev();
+                Ok(hits
+                    .filter(|n| n.content.text().contains(&query))
+                    .take(5)
+                    .cloned()
+                    .collect())
+            })
+        }
+    }
+    // --8<-- [end:memory-service]
+
+    #[tokio::test]
+    async fn finds_what_the_user_said() -> adkit::Result<()> {
+        let notes = Notes::default();
+        let sessions = InMemorySessionService::new();
+        let mut session = sessions
+            .create_session(CreateSessionRequest::new("app", "ada"))
+            .await?;
+        for (author, text) in [("user", "I like teal"), ("bot", "teal, noted")] {
+            let event =
+                Event::new(&Platform::system(), "e-1", author).with_content(Content::user(text));
+            sessions.append_event(&mut session, event).await?;
+        }
+        notes.add_session_to_memory(session.clone()).await?;
+        notes.add_session_to_memory(session).await?;
+        let found = notes
+            .search_memory("app".into(), "ada".into(), "teal".into())
+            .await?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].content.text(), "I like teal");
+        assert!(
+            notes
+                .search_memory("app".into(), "bob".into(), "teal".into())
+                .await?
+                .is_empty()
+        );
+        Ok(())
+    }
+}
+
+pub mod own_summarizer {
+    // --8<-- [start:summarizer]
+    use adkit::compaction::{CompactionConfig, EventsSummarizer, Summary};
+    use adkit::prelude::*;
+    use futures::future::BoxFuture;
+
+    /// Keeps the user's own words and drops everything else. Needs no model.
+    struct UserWords;
+
+    impl EventsSummarizer for UserWords {
+        fn summarize<'a>(
+            &'a self,
+            events: &'a [Event],
+        ) -> BoxFuture<'a, adkit::Result<Option<Summary>>> {
+            Box::pin(async move {
+                let said: Vec<_> = events
+                    .iter()
+                    .filter(|e| e.author == "user")
+                    .map(|e| e.text())
+                    .collect();
+                let text = format!("Earlier the user said: {}", said.join(" / "));
+                Ok(Some(Summary::new(Content::model(text))))
+            })
+        }
+    }
+
+    fn runner(agent: LlmAgent) -> adkit::Result<Runner> {
+        Runner::builder("app", agent)
+            .compaction(CompactionConfig::new(2, 0, UserWords)?)
+            .build()
+    }
+    // --8<-- [end:summarizer]
+
+    #[tokio::test]
+    async fn the_third_turn_sees_the_summary() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m")
+            .reply_text("1")
+            .reply_text("2")
+            .reply_text("3");
+        let agent = LlmAgent::builder("a").model(model.clone()).build()?;
+        let runner = runner(agent)?;
+        for text in ["one", "two", "three"] {
+            runner.ask("u", "s", text).await?;
+        }
+        let sent: Vec<_> = model.requests()[2]
+            .contents
+            .iter()
+            .map(|c| c.text())
+            .collect();
+        assert_eq!(sent, ["Earlier the user said: one / two", "three"]);
+        Ok(())
+    }
+}

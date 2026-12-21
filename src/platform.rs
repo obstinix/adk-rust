@@ -170,6 +170,16 @@ impl IdGenerator for SequentialIds {
 }
 
 /// A [`Clock`] and an [`IdGenerator`], cheap to clone and share.
+///
+/// ```
+/// use adkit::platform::{ManualClock, Platform, SequentialIds, Timestamp};
+///
+/// let clock = ManualClock::new(Timestamp::from_secs_f64(1_000.0));
+/// let platform = Platform::new(clock, SequentialIds::new("id"));
+/// assert_eq!(platform.new_id(), "id-1");
+/// assert_eq!(platform.new_id(), "id-2");
+/// assert_eq!(platform.now().as_secs_f64(), 1_000.0);
+/// ```
 #[derive(Clone)]
 pub struct Platform {
     clock: Arc<dyn Clock>,

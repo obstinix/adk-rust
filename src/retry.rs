@@ -17,6 +17,18 @@ type RetryIf = dyn Fn(&Error) -> bool + Send + Sync;
 /// moved randomly by up to `jitter` times itself in either direction. The
 /// defaults match ADK: 5 attempts in total, 1 s initial delay, 60 s cap,
 /// factor 2, jitter 1.0.
+///
+/// ```
+/// use adkit::model::RetryPolicy;
+/// use std::time::Duration;
+///
+/// let policy = RetryPolicy::new()
+///     .max_attempts(3)
+///     .initial_delay(Duration::from_millis(200))
+///     .jitter(0.0);
+/// assert_eq!(policy.delay(1), Duration::from_millis(200));
+/// assert_eq!(policy.delay(2), Duration::from_millis(400));
+/// ```
 #[derive(Clone)]
 pub struct RetryPolicy {
     max_attempts: u32,

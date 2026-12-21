@@ -377,6 +377,15 @@ impl Criterion {
 }
 
 /// The metrics to compute and their thresholds (ADK's `eval_config.json`).
+///
+/// ```
+/// use adkit::evaluation::{EvalConfig, MatchType};
+///
+/// let config = EvalConfig::new()
+///     .tool_trajectory(1.0, MatchType::InOrder)
+///     .response_match(0.7);
+/// assert_eq!(config.criteria().len(), 2);
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct EvalConfig {
     criteria: Vec<Criterion>,

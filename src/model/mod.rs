@@ -144,6 +144,13 @@ impl FunctionDeclaration {
 }
 
 /// Sampling and output settings. Unset fields use the provider's defaults.
+///
+/// ```
+/// use adkit::model::GenerateConfig;
+///
+/// let mut config = GenerateConfig::default().temperature(0.2).max_output_tokens(400);
+/// config.stop_sequences = vec!["END".into()];
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

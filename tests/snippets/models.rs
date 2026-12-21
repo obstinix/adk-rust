@@ -101,3 +101,115 @@ pub mod custom {
         assert_eq!(runner.ask("u", "s", "abc").await.unwrap(), "cba");
     }
 }
+
+pub mod custom_streaming {
+    // --8<-- [start:custom-streaming]
+    use adkit::model::{LlmRequest, LlmResponse, LlmResponseStream, Model, StreamAggregator};
+    use async_stream::try_stream;
+
+    /// Answers with a fixed text, word by word.
+    struct Typist(&'static str);
+
+    impl Model for Typist {
+        fn name(&self) -> &str {
+            "typist"
+        }
+
+        fn generate(&self, request: LlmRequest) -> LlmResponseStream {
+            let text = self.0;
+            Box::pin(try_stream! {
+                if !request.stream {
+                    yield LlmResponse::text(text);
+                    return;
+                }
+                let mut whole = StreamAggregator::new();
+                for word in text.split_inclusive(' ') {
+                    // `process` marks the fragment partial and remembers it.
+                    yield whole.process(LlmResponse::text(word));
+                }
+                if let Some(response) = whole.finish() {
+                    yield response; // the complete message
+                }
+            })
+        }
+    }
+    // --8<-- [end:custom-streaming]
+
+    #[tokio::test]
+    async fn fragments_then_the_message() -> adkit::Result<()> {
+        use futures::TryStreamExt;
+        let mut request = LlmRequest::new([adkit::Content::user("hi")]);
+        let one: Vec<_> = Typist("Hello there")
+            .generate(request.clone())
+            .try_collect()
+            .await?;
+        assert_eq!(one.len(), 1);
+        request.stream = true;
+        let all: Vec<_> = Typist("Hello there")
+            .generate(request)
+            .try_collect()
+            .await?;
+        let seen: Vec<_> = all.iter().map(|r| (r.partial, r.text_content())).collect();
+        assert_eq!(
+            seen,
+            [
+                (true, "Hello ".into()),
+                (true, "there".into()),
+                (false, "Hello there".to_string())
+            ]
+        );
+        Ok(())
+    }
+}
+
+pub mod settings {
+    use adkit::prelude::*;
+
+    // --8<-- [start:settings]
+    fn extractor(model: impl Model) -> adkit::Result<LlmAgent> {
+        let mut config = GenerateConfig::default().max_output_tokens(500);
+        config.response_mime_type = Some("application/json".into());
+        config.response_json_schema = Some(serde_json::json!({
+            "type": "object",
+            "properties": { "city": { "type": "string" }, "nights": { "type": "integer" } },
+            "required": ["city", "nights"],
+        }));
+        LlmAgent::builder("extractor")
+            .model(model)
+            .instruction("Extract the trip from the message.")
+            .generate_config(config)
+            .build()
+    }
+    // --8<-- [end:settings]
+
+    #[tokio::test]
+    async fn settings_reach_the_model() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m").reply_text(r#"{"city":"Oslo","nights":2}"#);
+        let runner = Runner::builder("app", extractor(model.clone())?).build()?;
+        runner.ask("u", "s", "Two nights in Oslo").await?;
+        assert_eq!(model.requests()[0].config.max_output_tokens, Some(500));
+        Ok(())
+    }
+
+    #[cfg(feature = "openai")]
+    #[test]
+    fn retries_and_timeouts() -> adkit::Result<()> {
+        // --8<-- [start:model-retry]
+        use adkit::model::RetryPolicy;
+        use adkit::model::openai::OpenAi;
+        use std::time::Duration;
+
+        let model = OpenAi::builder("gpt-4.1-mini")
+            .api_key("sk-...")
+            .timeout(Duration::from_secs(60)) // for each attempt
+            .retry(
+                RetryPolicy::new()
+                    .max_attempts(4)
+                    .max_delay(Duration::from_secs(10)),
+            )
+            .build()?;
+        // --8<-- [end:model-retry]
+        let _ = model;
+        Ok(())
+    }
+}

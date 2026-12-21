@@ -250,6 +250,30 @@ impl SequentialAgentBuilder {
 /// returned. If a direct sub-agent escalates (for example, with
 /// [`ExitLoopTool`](crate::tool::ExitLoopTool)), the remaining branches are
 /// cancelled.
+///
+/// ```
+/// # #[cfg(feature = "testing")]
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::agent::{LlmAgent, ParallelAgent};
+/// # use adkit::testing::MockModel;
+///
+/// # let model = MockModel::new("mock");
+/// let search = |name: &str| {
+///     LlmAgent::builder(name)
+///         .model(model.clone())
+///         .output_key(name) // each branch writes its own state key
+///         .build()
+/// };
+/// let research = ParallelAgent::builder("research")
+///     .sub_agent(search("papers")?)
+///     .sub_agent(search("news")?)
+///     .build()?;
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "testing"))]
+/// # fn main() {}
+/// ```
 #[derive(Clone)]
 pub struct ParallelAgent {
     parts: Arc<Parts>,
@@ -369,6 +393,30 @@ impl ParallelAgentBuilder {
 /// The loop also stops when a sub-agent waits for the user, and continues
 /// from that sub-agent once the user has answered. Passes are then counted
 /// from the start again.
+///
+/// ```
+/// # #[cfg(feature = "testing")]
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::agent::{LlmAgent, LoopAgent};
+/// use adkit::tool::ExitLoopTool;
+/// # use adkit::testing::MockModel;
+///
+/// # let model = MockModel::new("mock");
+/// let critic = LlmAgent::builder("critic")
+///     .model(model)
+///     .instruction("Improve the draft. Call exit_loop when nothing is left to improve.")
+///     .tool(ExitLoopTool::new())
+///     .build()?;
+/// let polish = LoopAgent::builder("polish")
+///     .sub_agent(critic)
+///     .max_iterations(5)
+///     .build()?;
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "testing"))]
+/// # fn main() {}
+/// ```
 #[derive(Clone)]
 pub struct LoopAgent {
     parts: Arc<Parts>,

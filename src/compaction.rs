@@ -194,6 +194,26 @@ impl EventsSummarizer for LlmEventSummarizer {
 }
 
 /// When and how the runner compacts a session.
+///
+/// ```
+/// # #[cfg(feature = "testing")]
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() -> adkit::Result<()> {
+/// use adkit::agent::LlmAgent;
+/// use adkit::compaction::{CompactionConfig, LlmEventSummarizer};
+/// use adkit::runner::Runner;
+/// # use adkit::testing::MockModel;
+///
+/// # let (model, small_model) = (MockModel::new("a"), MockModel::new("b"));
+/// // Every 10 turns, summarize them together with the 2 turns before.
+/// let compaction = CompactionConfig::new(10, 2, LlmEventSummarizer::new(small_model))?;
+/// let agent = LlmAgent::builder("assistant").model(model).build()?;
+/// let runner = Runner::builder("app", agent).compaction(compaction).build()?;
+/// # Ok(())
+/// # }
+/// # #[cfg(not(feature = "testing"))]
+/// # fn main() {}
+/// ```
 #[derive(Clone)]
 pub struct CompactionConfig {
     interval: usize,

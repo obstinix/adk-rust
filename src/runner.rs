@@ -1,4 +1,14 @@
 //! [`Runner`]: runs an agent against a session.
+//!
+//! The runner is where an application meets its agents. It owns the root
+//! agent and the services (sessions, artifacts, memory), runs the
+//! [plugins](crate::plugin), and is the only part that writes to a session.
+//!
+//! [`Runner::ask`] returns the reply's text. [`Runner::run`] returns the
+//! turn's events as a stream; read it to the end, because work that follows
+//! the last event ([`Plugin::after_run`] and
+//! [compaction](crate::compaction)) happens when the stream finishes.
+//! Dropping it earlier cancels the turn.
 
 use crate::compaction::CompactionConfig;
 use std::fmt;

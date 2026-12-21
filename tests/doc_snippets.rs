@@ -6,12 +6,19 @@
 
 #[path = "snippets/agents.rs"]
 mod agents;
+#[path = "snippets/errors.rs"]
+mod errors;
+#[path = "snippets/events.rs"]
+mod events;
 #[path = "snippets/graphs.rs"]
 mod graphs;
 #[path = "snippets/models.rs"]
 mod models;
+#[cfg(feature = "gemini")]
 #[path = "snippets/quickstart.rs"]
 mod quickstart;
+#[path = "snippets/recipes.rs"]
+mod recipes;
 #[path = "snippets/runtime.rs"]
 mod runtime;
 #[path = "snippets/sessions.rs"]
