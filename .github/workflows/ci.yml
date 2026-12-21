@@ -206,6 +206,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps --all-features
 
+  # docs/reference/api/ is generated from rustdoc's JSON, whose format is
+  # unstable: the toolchain is pinned and nightly output is allowed on it.
+  api-reference:
+    runs-on: ubuntu-latest
+    env:
+      RUSTC_BOOTSTRAP: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo rustdoc --all-features --lib -- -Z unstable-options --output-format json
+      - run: python3 docs/api_reference.py --check
+
   # The guides site. Its Rust examples are compiled and run by the test job
   # (tests/doc_snippets.rs); this checks the pages, links and includes.
   site:

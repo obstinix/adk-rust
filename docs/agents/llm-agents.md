@@ -1,6 +1,6 @@
 # LLM agents
 
-An [`LlmAgent`](https://obstinix.github.io/adk-rust/api/adkit/agent/struct.LlmAgent.html)
+An `LlmAgent`
 pairs a model with instructions and tools. On each turn it builds a request
 from the conversation, calls the model, runs any tools the model asks for,
 and repeats until the model answers.

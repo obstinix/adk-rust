@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
   <style>
-    .t { fill: #2244a6; } .i { stroke: #f6f8fc; }
-    @media (prefers-color-scheme: dark) { .t { fill: #93aef0; } .i { stroke: #101624; } }
+    .t { fill: #0a0a0a; } .i { stroke: #fff; }
+    @media (prefers-color-scheme: dark) { .t { fill: #f5f5f5; } .i { stroke: #0a0a0a; } }
   </style>
-  <path class="t" d="M5 1h17a1 1 0 0 1 1 1v16l-5 5H2a1 1 0 0 1-1-1V5z"/>
-  <path class="i" d="M5.5 8.5h8M5.5 12h8M5.5 15.5h5M16.5 5.5v13" stroke-width="1.8" stroke-linecap="square" fill="none"/>
+  <path class="t" d="M3 7h4.5V3h9v4H21v14H3z"/>
+  <path class="i" d="M7 12h10M7 16h6" stroke-width="2" fill="none"/>
 </svg>

@@ -15,5 +15,11 @@ The documentation site (docs/, not part of the crate) ships third-party
 assets under their own licenses:
 - Familjen Grotesk, IBM Plex Sans and JetBrains Mono, in docs/assets/fonts,
   under the SIL Open Font License 1.1 (license texts beside the fonts).
+- The Rust logo in the home page's title, in docs/assets/home.js, is copyright
+  the Rust Foundation, licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), from
+  https://github.com/rust-lang/rust-artwork. It is recolored, and its gear and
+  letter are animated separately. The logo is a trademark of the Rust
+  Foundation, which does not endorse this project.
 
 adkit is not affiliated with or endorsed by Google LLC.

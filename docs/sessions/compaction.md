@@ -22,8 +22,27 @@ summarized together; after invocation 4, the next summary covers 2–4.
 - A window never ends between a function call and its response.
 - Compaction is best effort: if summarizing fails, the error is logged with
   `tracing` and the turn is unaffected.
-- `LlmEventSummarizer` uses ADK Python's summary prompt; implement
-  `EventsSummarizer` for your own.
+- It runs after the turn's last event. A stream that is dropped before its end
+  skips it; the next turn that runs to the end catches up.
+
+## Choosing the numbers
+
+`interval` is how many turns stay word for word before they are summarized;
+`overlap` repeats the turns before them, so a topic that spans the border is
+not cut in two. A small model is usually enough for the summaries: give
+`LlmEventSummarizer` its own. `with_prompt_template` replaces ADK's prompt; the
+text must contain `{conversation_history}`.
+
+## Your own summarizer
+
+Implement `EventsSummarizer`. Returning `Ok(None)` skips a compaction.
+
+```rust
+--8<-- "tests/snippets/sessions.rs:summarizer"
+```
+
+On the third turn the model receives "Earlier the user said: one / two" in
+place of the first two turns, then the new message.
 
 ## Not supported yet
 

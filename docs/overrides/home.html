@@ -15,8 +15,7 @@
 {% endblock %}
 
 {#- Material adds a skip link only from a Markdown table of contents; this page
-    is HTML, so it gets its own, first in the tab order. The page itself says
-    who makes adkit, so the site's announcement stays off here. -#}
+    is HTML, so it gets its own, first in the tab order. -#}
 {% block announce %}
   <a href="#hero-title" class="md-skip">{{ lang.t("action.skip") }}</a>
 {% endblock %}

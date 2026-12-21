@@ -15,8 +15,8 @@ ADK's execution model closely enough that ADK's documentation applies, and
 its events, sessions and eval sets read and write the same JSON as ADK
 Python.
 
-> `adkit` is an independent community project. It is not affiliated with,
-> maintained or endorsed by Google, and it is not an official ADK SDK.
+> `adkit` is independent of Google, which does not maintain or endorse it. It
+> is not an official ADK SDK.
 
 **[Run an agent in your browser](https://obstinix.github.io/adk-rust/#console)** ·
 [Documentation](https://obstinix.github.io/adk-rust/get-started/) ·

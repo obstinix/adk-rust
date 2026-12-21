@@ -1,7 +1,7 @@
 # Agents
 
 An agent turns a user's message into events. Every agent implements the
-[`Agent`](https://obstinix.github.io/adk-rust/api/adkit/agent/trait.Agent.html)
+`Agent`
 trait, so agents of every kind compose: a workflow runs LLM agents, an LLM
 agent hands off to a remote agent, a graph node runs a workflow.
 
@@ -14,6 +14,18 @@ agent hands off to a remote agent, a graph node runs a workflow.
 | `graph::Workflow` | Runs nodes connected by routed edges | [Graph workflows](../graphs/index.md) |
 | `a2a::RemoteA2aAgent` | Forwards the conversation to an agent served over A2A | [A2A](../integrations/a2a.md) |
 | `FnAgent`, your own type | Anything you write | [Custom agents](custom-agents.md) |
+
+## Composing
+
+Agents nest. A sequence can hold a parallel agent, which holds LLM agents, which
+have tools and sub-agents:
+
+```rust
+--8<-- "tests/snippets/agents.rs:compose"
+```
+
+`Runner::builder("app", briefing(model)?)` runs the whole tree as one agent.
+Names must be unique within it, and state is how its parts pass on results.
 
 ## Choosing
 

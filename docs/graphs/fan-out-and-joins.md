@@ -26,6 +26,13 @@ and replies "Total: 730 EUR".
 - The join runs on the common branch of its predecessors.
 - If a predecessor's path stops (no route matched), the join never runs.
 
+## Joining agents
+
+Agents as nodes fan out the same way. A join after them receives each agent's
+final text, and an agent after the join gets that object as JSON in its user
+message. For agents without further graph logic, a
+[`ParallelAgent`](../agents/workflow-agents.md) inside a sequence is shorter.
+
 ## Failures
 
 When a node fails, after any [retries](retries-and-timeouts.md), the run

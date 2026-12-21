@@ -4,6 +4,21 @@ Every fallible operation returns `adkit::Result<T>`, an alias for
 `Result<T, adkit::Error>`. The enum is `#[non_exhaustive]`: match it with a
 wildcard arm.
 
+## Handling them
+
+What the application shows depends on who can do something about the error: the
+user, time, or you.
+
+```rust
+--8<-- "tests/snippets/errors.rs:handle"
+```
+
+When you read the event stream yourself, `Err` is always its last item. Events
+before it are stored; the user's message among them, so sending the same text
+again adds it to the history a second time.
+
+## Variants
+
 | Variant | Meaning | Typical cause |
 |---|---|---|
 | `SessionNotFound` | The addressed session does not exist. | `auto_create_session(false)` and a new session id |
@@ -28,6 +43,18 @@ wildcard arm.
 connection, a timeout, or a provider that is overloaded. Model clients have
 [already retried](../models/index.md#retries) by then.
 
+## Your own errors
+
+`Error::other` wraps any error type, or a message. The original stays
+reachable:
+
+```rust
+--8<-- "tests/snippets/errors.rs:own"
+```
+
+`?` does not convert foreign errors on its own; write
+`.map_err(adkit::Error::other)?`.
+
 ## Errors that do not fail the turn
 
 - A **tool's** error is sent to the model as `{"error": "..."}` and the turn
@@ -38,3 +65,19 @@ connection, a timeout, or a provider that is overloaded. Model clients have
 
 Everything else (a callback, plugin or node error, a failed model request)
 ends the turn's stream with the error.
+
+## Answering in place of a failed model
+
+A plugin can turn a failed model call into a reply, for every agent of a runner:
+
+```rust
+--8<-- "tests/snippets/errors.rs:fallback"
+```
+
+`on_tool_error` does the same for tools. Inside a graph, a [retry
+policy](../graphs/retries-and-timeouts.md) runs a failed node again.
+
+## Related
+
+- [Testing](../testing/index.md): `MockModel::reply_error` scripts a failure.
+- [Troubleshooting](troubleshooting.md): messages and their causes.

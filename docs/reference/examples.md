@@ -18,6 +18,48 @@ cargo run --example graph_approval
 GEMINI_API_KEY=... cargo run --example weather
 ```
 
+## Recipes
+
+Complete functions for common needs, to copy and change.
+
+### Chat on the terminal
+
+Streams the reply as it is written and names the tools as they are called:
+
+```rust
+--8<-- "tests/snippets/recipes.rs:chat"
+```
+
+Call it with `std::io::stdin().lock()`.
+
+### Show a conversation again
+
+```rust
+--8<-- "tests/snippets/recipes.rs:history"
+```
+
+### A token budget per user
+
+A plugin sees every model call of every agent. This one keeps a total in
+`user:` state, which all of a user's sessions share:
+
+```rust
+--8<-- "tests/snippets/recipes.rs:usage"
+```
+
+The total is stored with the reply's event, so it survives a restart when the
+[session service](../sessions/persistence.md) does. Turns of one user that run
+at the same time in different sessions can each miss the other's tokens.
+
+### More
+
+- [An HTTP endpoint](../runtime/deployment.md#behind-an-http-server)
+- [A deadline for a turn](../runtime/streaming.md#cancellation)
+- [Asking before a tool runs](../tools/confirmation.md)
+- [Memory across sessions](../sessions/memory.md)
+- [Messages with images](../sessions/events.md#content-and-parts)
+- [A test without a model](../testing/index.md#a-complete-test)
+
 ## The examples in this documentation
 
 Every Rust example on these pages is included from

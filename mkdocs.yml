@@ -1,24 +1,30 @@
 # The documentation site: https://obstinix.github.io/adk-rust/
 # Build: pip install -r docs/requirements.txt && mkdocs build --strict
-# The API reference (rustdoc) is added under /api/ by .github/workflows/pages.yml.
+# rustdoc's own pages are added under /api/ by .github/workflows/pages.yml;
+# docs/reference/api/ is written by docs/api_reference.py.
 
 site_name: adkit
 site_description: >-
-  adkit is a community Rust implementation of the architecture of Google's
-  Agent Development Kit (ADK): agents, tools, workflows, graph workflows,
-  sessions, MCP, A2A and evaluation, in one crate.
+  adkit is an Agent Development Kit for Rust, built to the architecture of
+  Google's ADK: agents, tools, workflows, graph workflows, sessions, MCP, A2A
+  and evaluation, in one crate.
 site_url: https://obstinix.github.io/adk-rust/
 repo_url: https://github.com/obstinix/adk-rust
 repo_name: obstinix/adk-rust
 edit_uri: edit/main/docs/
 copyright: >-
-  adkit is licensed under Apache-2.0. It is an independent community project,
-  not developed, maintained or endorsed by Google.
+  adkit is licensed under Apache-2.0. It is independent of Google, which does
+  not develop, maintain or endorse it. The Rust logo is © the Rust Foundation,
+  <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, adapted.
 
 docs_dir: docs
 exclude_docs: |
   overrides/
   requirements.txt
+  *.py
+
+hooks:
+  - docs/link_api.py
 site_dir: _site
 
 theme:
@@ -111,6 +117,7 @@ nav:
       - Installation: get-started/installation.md
       - Quickstart: get-started/quickstart.md
       - Key concepts: get-started/concepts.md
+      - Architecture: get-started/architecture.md
   - Build:
       - Agents:
           - agents/index.md
@@ -140,6 +147,7 @@ nav:
   - Run:
       - Sessions and state:
           - sessions/index.md
+          - Events and messages: sessions/events.md
           - State: sessions/state.md
           - Persistent sessions: sessions/persistence.md
           - Artifacts: sessions/artifacts.md
@@ -159,9 +167,33 @@ nav:
           - Evaluation: testing/evaluation.md
   - Reference:
       - reference/index.md
+      - API reference:
+          - reference/api/index.md
+          - "a2a": reference/api/a2a.md
+          - "agent": reference/api/agent.md
+          - "artifact": reference/api/artifact.md
+          - "compaction": reference/api/compaction.md
+          - "error": reference/api/error.md
+          - "evaluation": reference/api/evaluation.md
+          - "graph": reference/api/graph.md
+          - "mcp": reference/api/mcp.md
+          - "memory": reference/api/memory.md
+          - "model": reference/api/model.md
+          - "model::anthropic": reference/api/model-anthropic.md
+          - "model::gemini": reference/api/model-gemini.md
+          - "model::openai": reference/api/model-openai.md
+          - "platform": reference/api/platform.md
+          - "plugin": reference/api/plugin.md
+          - "prelude": reference/api/prelude.md
+          - "runner": reference/api/runner.md
+          - "session": reference/api/session.md
+          - "telemetry": reference/api/telemetry.md
+          - "telemetry::otel": reference/api/telemetry-otel.md
+          - "testing": reference/api/testing.md
+          - "tool": reference/api/tool.md
+          - "types": reference/api/types.md
       - Cargo features: reference/cargo-features.md
       - Errors: reference/errors.md
       - ADK compatibility: reference/compatibility.md
       - Examples: reference/examples.md
       - Troubleshooting: reference/troubleshooting.md
-      - API reference: https://obstinix.github.io/adk-rust/api/adkit/

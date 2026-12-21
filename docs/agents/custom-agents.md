@@ -22,6 +22,17 @@ Implement `Agent` for a type. `run` returns a stream of events;
 --8<-- "tests/snippets/agents.rs:agent-trait"
 ```
 
+## Choosing between agents
+
+An agent that runs others lists them in `sub_agents`, and hands on a context
+made for the chosen one:
+
+```rust
+--8<-- "tests/snippets/agents.rs:router"
+```
+
+The user's plan decides, so a model is neither asked nor able to change it.
+
 ## Rules for events
 
 - Create events with `ctx.new_event()`: it fills in the invocation id, the

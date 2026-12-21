@@ -34,6 +34,17 @@ adkit spawns no tasks of its own, which is what makes this work: everything
 a turn does is part of the stream you hold. Agents that start their own
 background work can watch `ctx.done()` to stop with the turn.
 
+```rust
+--8<-- "tests/snippets/runtime.rs:done"
+```
+
+### What stays after a cancelled turn
+
+The session keeps every event that was yielded, and nothing of the rest. If the
+turn stopped between a tool call and its result, the next turn still works:
+adkit does not send the model a call without an answer. Work a tool finished
+outside your process, such as a payment, is not undone.
+
 ## Runtimes
 
 The core runs on any async executor. Timers for graph retries and timeouts

@@ -2,7 +2,7 @@
 
 A model client turns a request (system instruction, conversation, tool
 declarations, generation settings) into a response. Agents take any type that
-implements the [`Model`](https://obstinix.github.io/adk-rust/api/adkit/model/trait.Model.html)
+implements the `Model`
 trait.
 
 | Client | Feature | Reaches | Page |
@@ -44,6 +44,12 @@ dropping it silently:
 | `response_json_schema` | yes | `response_format` | `output_config.format` |
 | `thinking_config` | yes | rejected; use the server's own field | `include_thoughts` only |
 
+Set them on the agent. This one answers in JSON of a fixed shape:
+
+```rust
+--8<-- "tests/snippets/models.rs:settings"
+```
+
 Provider fields with no common setting go in `LlmRequest::extra_body`, for
 example from a [`before_model` callback](../agents/callbacks.md); they are
 merged into the request body as they are.
@@ -76,3 +82,10 @@ stream is never requested again, so no text appears twice.
 `.retry(RetryPolicy)` on the Gemini and OpenAI builders changes this, and
 `RetryPolicy::none()` turns it off. The Claude client uses the retries of
 Anthropic's SDK.
+
+```rust
+--8<-- "tests/snippets/models.rs:model-retry"
+```
+
+To answer in place of a model that stays unreachable, use a plugin's
+[`on_model_error`](../reference/errors.md#answering-in-place-of-a-failed-model).

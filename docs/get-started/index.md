@@ -44,11 +44,13 @@ Its API is shaped for Rust: builders, async streams and `Result`s. Where
 behavior differs, the difference is documented in
 [ADK compatibility](../reference/compatibility.md).
 
-adkit is an independent community project. It is not developed, maintained
-or endorsed by Google, and it is not one of the official ADK SDKs.
+adkit is independent of Google, which does not develop, maintain or endorse
+it. It is not one of the official ADK SDKs.
 
 ## Where to go next
 
 - [Install](installation.md) the crate and choose its features.
 - Build and run [a first agent](quickstart.md).
 - Learn the [key concepts](concepts.md): agents, the runner, events, state.
+- See how the modules fit together in the [architecture](architecture.md).
+- Look something up in the [API reference](../reference/api/index.md).

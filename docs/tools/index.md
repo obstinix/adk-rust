@@ -44,7 +44,42 @@ addresses them by name.
 
 ## Writing a tool by hand
 
-Implement [`Tool`](https://obstinix.github.io/adk-rust/api/adkit/tool/trait.Tool.html)
-when the schema is not derived from a Rust type, for example when it is
-loaded from a file. Implement [`Toolset`](https://obstinix.github.io/adk-rust/api/adkit/tool/trait.Toolset.html)
-for a group of tools that is decided per request; `McpToolset` is one.
+Implement `Tool` when the schema does not come from a Rust type, for example
+when its choices are known only at run time:
+
+```rust
+--8<-- "tests/snippets/tools.rs:tool-trait"
+```
+
+`run` gets the arguments as JSON and has to check them itself; a `FunctionTool`
+does that from its argument type. Other methods have defaults:
+
+| Method | Override it to |
+|---|---|
+| `is_long_running` | start work that [ends after the turn](confirmation.md#work-that-outlives-the-turn) |
+| `requires_confirmation` | [ask the user](confirmation.md) before some calls |
+| `process_request` | add instructions or context to each model request |
+| `is_declared` | hide a tool from the model that only adjusts requests |
+
+## Choosing tools per request
+
+A `Toolset` is asked for its tools before every model call, so it can offer
+different ones as state changes. `McpToolset` is one.
+
+```rust
+--8<-- "tests/snippets/tools.rs:toolset"
+```
+
+Add it with `.toolset(...)`. Leaving a tool out is a convenience for the model,
+not a permission check: verify permissions inside the tool as well.
+
+## Designing tools
+
+- **Describe when to use it,** not only what it does. The model chooses by the
+  name and description.
+- **Return what the model needs** to continue, as a small JSON object. Save
+  large results as [artifacts](../sessions/artifacts.md) and return their name.
+- **Return errors as `Err`** with a message that says what to do differently.
+- **Make repeats harmless.** A model may call a tool twice; use an id from the
+  arguments, or `ctx.function_call_id()`, to recognize the same request.
+- **Set a `timeout`** on tools that wait for other systems.

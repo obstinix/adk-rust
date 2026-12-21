@@ -26,6 +26,22 @@ new version, numbered from 0.
 the event's `actions.artifact_delta` (name to version), so the history shows
 which turn produced which version.
 
+From your own code, for example to serve a download:
+
+```rust
+--8<-- "tests/snippets/sessions.rs:artifact-service"
+```
+
+An artifact is a `Part`: text, bytes with a media type
+(`Part::inline_data("image/png", bytes)`) or the URI of a file.
+
+## What the model sees
+
+`LoadArtifactsTool` names the available artifacts in every request. When the
+model loads one, its content is added to the next request only: text, JSON,
+CSV and XML as text; images, audio, video and PDFs as data; anything else as a
+short description. In a later turn the model has to load it again.
+
 ## Services
 
 | Service | Feature | Stores |
@@ -35,3 +51,11 @@ which turn produced which version.
 
 Configure one on the runner with `.artifact_service(...)`. Without one,
 artifact operations fail with `Error::Configuration`.
+
+```rust
+let artifacts = FileArtifactService::new("./artifacts");
+let runner = Runner::builder("app", agent).artifact_service(artifacts).build()?;
+```
+
+File names, users and sessions are percent-encoded on disk, so a name cannot
+leave the directory. Concurrent saves of one name each get their own version.

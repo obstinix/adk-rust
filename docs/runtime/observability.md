@@ -21,11 +21,31 @@ traces do not copy user data.
 
 ## Logging
 
-Any `tracing` subscriber works:
+Any `tracing` subscriber works. With `tracing-subscriber` and its `env-filter`
+feature:
 
 ```rust
 tracing_subscriber::fmt().with_env_filter("adkit=debug").init();
 ```
+
+adkit also logs warnings for things that did not fail the turn:
+
+| Message | Means |
+|---|---|
+| `model request failed; retrying` | a passing error; the request is sent again |
+| `workflow node failed; retrying` | a graph node failed and its policy allows another attempt |
+| `event compaction failed` | the summary could not be made; the turn is unaffected |
+| `could not store the compaction summary` | the summary was made but not saved |
+| `A2A agent run failed` | details of an error that remote callers do not see |
+
+Your own spans and events inside tools and callbacks land in the surrounding
+adkit span, so a log line from a tool carries its session and turn.
+
+## Counting tokens
+
+Every model response's event has `usage_metadata`, as the provider reported it.
+The spans carry the same numbers. To keep totals per user, or enforce a budget,
+use [a plugin](../reference/examples.md#a-token-budget-per-user).
 
 ## OpenTelemetry export
 

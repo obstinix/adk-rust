@@ -10,7 +10,7 @@ page builds on.
 
 ## Agent
 
-An agent is anything that implements the [`Agent`](https://obstinix.github.io/adk-rust/api/adkit/agent/trait.Agent.html)
+An agent is anything that implements the `Agent`
 trait: it has a name and, given an invocation context, returns a stream of
 events. adkit provides:
 
@@ -38,7 +38,7 @@ turn, per user message:
 
 ## Event
 
-An [`Event`](../sessions/index.md#events) records one thing that happened:
+An [`Event`](../sessions/events.md) records one thing that happened:
 the user's message, a model response, a tool call and its result, or a
 control signal (a transfer, an escalation, a state change). Events carry
 their author, the invocation they belong to, and **actions**: the state
@@ -83,3 +83,9 @@ not read each other's intermediate messages.
 Everything that runs is a stream of events. Dropping the stream returned by
 the runner cancels the turn, including running tools, model calls and graph
 nodes. See [Streaming and cancellation](../runtime/streaming.md).
+
+## Next
+
+- [Architecture](architecture.md): the modules, and a turn step by step.
+- [LLM agents](../agents/llm-agents.md): the agent most programs start with.
+- [Events and messages](../sessions/events.md): reading what a turn did.

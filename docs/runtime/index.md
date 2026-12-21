@@ -1,17 +1,21 @@
 # Runner
 
-The [`Runner`](https://obstinix.github.io/adk-rust/api/adkit/runner/struct.Runner.html)
+The `Runner`
 runs an agent for your application: one call per user message.
 
 ```rust
-let runner = Runner::builder("support_app", agent)
-    .session_service(sessions)        // default: InMemorySessionService
-    .artifact_service(artifacts)      // optional
-    .memory_service(memory)           // optional
-    .plugin(audit_log)                // optional, any number
-    .compaction(compaction)           // optional
-    .build()?;
+--8<-- "tests/snippets/runtime.rs:runner"
 ```
+
+| Builder method | Default |
+|---|---|
+| `session_service(s)` | `InMemorySessionService`: lost when the process ends |
+| `artifact_service(s)`, `memory_service(s)` | none |
+| `plugin(p)`, any number | none; see [Plugins](plugins.md) |
+| `compaction(config)` | none; see [Compaction](../sessions/compaction.md) |
+| `auto_create_session(bool)` | `true` |
+| `busy_session(policy)` | `BusySession::Reject`; see [below](#one-turn-per-session-at-a-time) |
+| `platform(p)` | system clock and random ids; see [below](#deterministic-runs) |
 
 `build` fails if the application name is empty or two agents in the tree
 share a name.
@@ -38,12 +42,23 @@ A turn:
 (such as a safety block) and with `Error::InvalidResponse` if no agent
 answered.
 
+Read the stream to its end. `after_run` plugins and compaction run after the
+last event, and [dropping the stream](streaming.md#cancellation) cancels the
+turn.
+
 ## RunConfig
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `streaming(mode)` | `StreamingMode::None` | `Sse` streams partial fragments; see [Streaming](streaming.md) |
 | `max_llm_calls(n)` | 500 | model calls allowed in one invocation, across all agents |
+
+```rust
+--8<-- "tests/snippets/runtime.rs:run-config"
+```
+
+The limit guards against a model that keeps calling tools. Choose it well above
+what a normal turn needs.
 
 ## Sharing a runner
 
@@ -69,3 +84,11 @@ you](deployment.md#several-processes).
 `Runner::builder(...).platform(platform)` replaces the clock and id
 generator, for example with `ManualClock` and `SequentialIds` in tests, so
 event logs are identical between runs.
+
+## Related
+
+- [Architecture](../get-started/architecture.md#one-turn-step-by-step): the
+  same turn in more detail.
+- [Events and messages](../sessions/events.md): reading the stream.
+- [Errors](../reference/errors.md#handling-them): what to do when a turn fails.
+- [`runner`](../reference/api/runner.md) in the API reference.

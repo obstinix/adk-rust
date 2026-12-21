@@ -26,6 +26,15 @@ anything personal under it.
 - From outside a turn: read `session.state` from the
   [session service](index.md#working-with-a-session-service).
 
+The instruction and a tool, together:
+
+```rust
+--8<-- "tests/snippets/sessions.rs:state"
+```
+
+After "Tea, please" the first model call sees `Cart: `, and the second, once
+the tool has run, `Cart: ["tea"]`.
+
 ## Changing state
 
 State changes always travel inside an event's `actions.state_delta`; the
@@ -50,3 +59,13 @@ apply their changes; when two write the same key, the later event wins. The
 SQL session service stores state one row per key, so sessions that write
 different keys of shared `app:` or `user:` state at the same time never
 overwrite each other.
+
+## Rules of thumb
+
+- **Values are JSON.** Store ids and small facts; put files in
+  [artifacts](artifacts.md).
+- **Reads are not checked.** A missing key is `None`, and `{key}` in an
+  instruction fails the turn; write `{key?}` for a key that may be missing.
+- **Changes to a `Session` you hold are not stored.** Append an event instead.
+- **`temp:` keys** last for the turn and are never written, which suits raw
+  tool output that a later step of the same turn needs.

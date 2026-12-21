@@ -1,4 +1,4 @@
-# Sessions and events
+# Sessions
 
 A **session** is one conversation between a user and an application: the
 ordered events of every turn, and a state map. A `SessionService` stores
@@ -9,24 +9,10 @@ name, the user id and the session id.
 
 ## Events
 
-Everything that happens in a session is an [`Event`](https://obstinix.github.io/adk-rust/api/adkit/session/struct.Event.html):
-
-| Field | Meaning |
-|---|---|
-| `author` | `"user"` or the name of the agent that produced it |
-| `invocation_id` | the turn it belongs to |
-| `branch` | the [branch](../get-started/concepts.md#branch) it ran on, for concurrent agents |
-| `content` | text, function calls, function responses, files |
-| `partial` | a streaming fragment; passed to the caller, never stored |
-| `actions` | state changes, artifact versions, transfer, escalation, compaction |
-| `error_code`, `error_message` | the model answered with an error |
-| `long_running_tool_ids` | calls waiting for an answer, such as a [graph's request for input](../graphs/human-input.md) |
-| `output`, `routes`, `node_info` | a graph node's output and route choice |
-
-Helpers make the common questions short: `event.text()`,
-`event.function_calls()`, `event.function_responses()` and
-`event.is_final_response()`, which tells whether the event is an agent's
-answer to show the user.
+Everything that happens in a session is an `Event`: the user's messages, model
+responses, tool calls and results, state changes and control signals. Each is
+stored once, in order, and never edited. [Events and messages](events.md)
+describes their fields and how to read a turn.
 
 ## Working with a session service
 
@@ -58,9 +44,25 @@ with `Error::SessionNotFound` instead of creating sessions on first use.
 Both pass the same conformance test suite, so code written against one works
 with the other.
 
+## A session of your own
+
+Implement `SessionService` to keep sessions somewhere else. `append_event` is
+the method that matters: call `apply_event(session, event)`, which updates the
+caller's session and drops `temp:` state, then store the event and the state
+changes it returns, in one transaction. An event that is already stored must
+not be applied twice.
+
 ## JSON format
 
-Events and sessions serialize to ADK's JSON: camelCase fields and
-float-seconds timestamps, as ADK Python writes them. Event files written by
+Events and sessions serialize to [ADK's JSON](events.md#json): camelCase fields
+and float-seconds timestamps, as ADK Python writes them. Event files written by
 ADK Python are read by adkit, and sessions written by adkit are loaded by ADK
 Python's own models; both directions are tested in CI.
+
+## In this section
+
+- [Events and messages](events.md) and [State](state.md): what a session holds.
+- [Persistent sessions](persistence.md): SQLite and PostgreSQL.
+- [Artifacts](artifacts.md): files that belong to a session or user.
+- [Memory](memory.md): searching a user's past sessions.
+- [Compaction](compaction.md): keeping long sessions within a model's context.

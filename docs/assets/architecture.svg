@@ -2,13 +2,13 @@
   <title id="title">adkit architecture</title>
   <desc id="desc">Your application sends a user message to the Runner. The Runner runs the agent, which calls models and tools and yields events. The Runner stores each event and its state changes in the session service before the agent continues, and streams the events back to the application. Plugins hook into every step.</desc>
   <style>
-    .field { fill: #103fbb; }
-    .box { fill: #0a2f98; }
+    .field { fill: #0a0a0a; }
+    .box { fill: #262626; }
     .core { fill: #fff; }
     text { font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; fill: #fff; text-anchor: middle; }
     .title { font-size: 17px; font-weight: 600; }
     .sub { font-size: 14px; }
-    .on-core { fill: #103fbb; }
+    .on-core { fill: #0a0a0a; }
     .start { text-anchor: start; }
     .line { stroke: #fff; stroke-width: 1.5; fill: none; }
     .main { stroke: #fff; stroke-width: 4; fill: none; }

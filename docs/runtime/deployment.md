@@ -3,6 +3,19 @@
 An adkit agent is part of your Rust binary: deploy it like any other Rust
 service, for example as a container.
 
+## Behind an HTTP server
+
+A runner is cheap to clone and can be the shared state of a web server. With
+`axum`:
+
+```rust
+--8<-- "tests/snippets/recipes.rs:http"
+```
+
+The session id names the conversation. Take the user id from your
+authentication, not from the URL as this short example does: whoever chooses it
+can read that user's sessions.
+
 ## Checklist
 
 - **Sessions.** The default session service keeps everything in memory and
