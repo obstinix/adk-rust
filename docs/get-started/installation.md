@@ -11,8 +11,11 @@
 
 ## Add the crate
 
+adkit 0.2.0 is not published on crates.io yet. Until it is, add it from
+its GitHub repository; Cargo builds it from source:
+
 ```sh
-cargo add adkit
+cargo add adkit --git https://github.com/obstinix/adk-rust
 cargo add tokio --features macros,rt-multi-thread
 ```
 
@@ -20,7 +23,7 @@ The resulting `Cargo.toml`:
 
 ```toml
 [dependencies]
-adkit = "0.2"
+adkit = { git = "https://github.com/obstinix/adk-rust" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -29,7 +32,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 The default feature set is `gemini`. Turn on what you need:
 
 ```toml
-adkit = { version = "0.2", features = ["openai", "mcp", "sqlite"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["openai", "mcp", "sqlite"] }
 ```
 
 | Feature | Adds | Minimum Rust |

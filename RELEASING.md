@@ -13,8 +13,11 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
    - In `CHANGELOG.md`, give the release's section its date
      (`## [0.2.0] - 2026-12-31`) and leave an empty `## [Unreleased]` above
      it.
-   - Check that the guides still name the current minor version
-     (`adkit = "0.2"`): `grep -rn 'version = "0\.' docs`.
+   - Until the first publish, the README, the guides and the landing page
+     install adkit from GitHub (`--git https://github.com/obstinix/adk-rust`).
+     For a crates.io release, switch them to the version form
+     (`cargo add adkit`, `adkit = "0.2"`):
+     `grep -rn 'obstinix/adk-rust"\|--git https' README.md docs`.
 
 3. **Check the package.**
 

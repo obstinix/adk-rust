@@ -6,7 +6,7 @@
 so conversations, state and paused graph workflows survive restarts.
 
 ```toml
-adkit = { version = "0.2", features = ["sqlite"] }   # or "postgres"
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["sqlite"] }   # or "postgres"
 ```
 
 ```rust

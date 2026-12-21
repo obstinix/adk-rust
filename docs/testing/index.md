@@ -7,7 +7,7 @@ replays scripted responses and records every request it receives.
 
 ```toml
 [dev-dependencies]
-adkit = { version = "0.2", features = ["testing"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["testing"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

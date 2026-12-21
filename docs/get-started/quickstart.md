@@ -7,7 +7,8 @@ Gemini, look at the events of a turn, and test it without an API key.
 
 ```sh
 cargo new weather-agent && cd weather-agent
-cargo add adkit schemars serde serde_json
+cargo add adkit --git https://github.com/obstinix/adk-rust
+cargo add schemars serde serde_json
 cargo add serde --features derive
 cargo add tokio --features macros,rt-multi-thread
 ```
@@ -74,7 +75,7 @@ request, so agent behavior is tested offline and deterministically:
 
 ```toml
 [dev-dependencies]
-adkit = { version = "0.2", features = ["testing"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["testing"] }
 ```
 
 ```rust

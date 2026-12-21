@@ -7,7 +7,7 @@
 llama.cpp, OpenRouter, Groq, Together and others.
 
 ```toml
-adkit = { version = "0.2", features = ["openai"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["openai"] }
 ```
 
 ```rust

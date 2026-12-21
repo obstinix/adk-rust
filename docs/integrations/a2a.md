@@ -7,7 +7,7 @@ other across processes, machines and languages. adkit serves agents over A2A
 and calls agents served by others, through the official `a2a-rs` SDK.
 
 ```toml
-adkit = { version = "0.2", features = ["a2a"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["a2a"] }
 axum = "0.8"
 ```
 

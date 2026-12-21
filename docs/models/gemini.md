@@ -19,7 +19,7 @@ redacted from `Debug` output.
 ## Vertex AI
 
 ```toml
-adkit = { version = "0.2", features = ["vertex"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["vertex"] }
 ```
 
 ```rust

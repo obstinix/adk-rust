@@ -7,7 +7,7 @@ sends the requests, retries the failures it can retry and assembles streamed
 messages.
 
 ```toml
-adkit = { version = "0.2", features = ["anthropic"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["anthropic"] }
 ```
 
 ```rust

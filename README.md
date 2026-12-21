@@ -29,14 +29,16 @@ Python.
 
 ## Install
 
+adkit 0.2.0 is not on crates.io yet; add it from this repository:
+
 ```sh
-cargo add adkit
+cargo add adkit --git https://github.com/obstinix/adk-rust
 cargo add tokio --features macros,rt-multi-thread
 ```
 
 Gemini is the default model client. Other integrations are
 [Cargo features](https://obstinix.github.io/adk-rust/reference/cargo-features/),
-for example `cargo add adkit --features openai,mcp,sqlite`.
+for example `cargo add adkit --git https://github.com/obstinix/adk-rust --features openai,mcp,sqlite`.
 
 ## Quick start
 

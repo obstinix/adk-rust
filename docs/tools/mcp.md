@@ -7,7 +7,7 @@ tools over a standard protocol. `McpToolset` connects to one server, through
 the official `rmcp` SDK, and offers its tools to an agent.
 
 ```toml
-adkit = { version = "0.2", features = ["mcp"] }
+adkit = { git = "https://github.com/obstinix/adk-rust", features = ["mcp"] }
 ```
 
 ## A local server over stdio
