@@ -155,8 +155,10 @@
       }).catch(function () {});
     }
 
+    var font = "12.5px monospace";
     function readColors() {
       var cs = getComputedStyle(fig);
+      font = "12.5px " + (cs.getPropertyValue("--font-mono").trim() || "monospace");
       ["--c-glyph-1", "--c-glyph-2", "--c-glyph-3", "--c-glyph-4"].forEach(function (v, i) {
         colors["g" + (i + 1)] = cs.getPropertyValue(v).trim() || "gray";
       });
@@ -205,7 +207,7 @@
       if (!W) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      ctx.font = "12.5px " + (getComputedStyle(fig).getPropertyValue("--font-mono") || "monospace");
+      ctx.font = font;
       ctx.textBaseline = "alphabetic";
       if (narrow) {
         // One band: the event in flight, or the last one stored.
@@ -217,6 +219,18 @@
       for (var l = 0; l < lanes.length; l++) {
         if (lanes[l].stored || l === current) drawLane(l);
       }
+    }
+
+    // Repaint one lane: its band is cleared and redrawn, the others stay.
+    function drawOne(i) {
+      if (!W || i < 0) return;
+      if (narrow) { draw(); return; }
+      var top = laneTop(i);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, top - 2, W, LINES * CELL_H + 4);
+      ctx.font = font;
+      ctx.textBaseline = "alphabetic";
+      drawLane(i);
     }
 
     function storedCount() { return lanes.filter(function (l) { return l.stored; }).length; }
@@ -239,9 +253,9 @@
       tl = window.gsap.timeline({ paused: true, onComplete: function () { current = -1; dropBtn.disabled = true; draw(); } });
       lanes.forEach(function (lane, i) {
         tl.call(function () { current = i; }, null, i === 0 ? 0 : ">+0.12");
-        tl.to(lane, { p: 1, duration: i === 0 ? 0.5 : 0.72, ease: "power1.inOut", onUpdate: draw });
+        tl.to(lane, { p: 1, duration: i === 0 ? 0.5 : 0.72, ease: "power1.inOut", onUpdate: function () { drawOne(i); } });
         tl.call(function () {
-          lane.stored = true; lane.row.classList.add("is-stored"); setCount(); draw();
+          lane.stored = true; lane.row.classList.add("is-stored"); setCount(); drawOne(i);
         });
         tl.fromTo(lane.row, { opacity: 0, clipPath: "inset(0 100% 0 0)" }, { opacity: 1, clipPath: "inset(0 0% 0 0)", duration: 0.3, ease: "power3.out" }, "<");
       });
@@ -301,7 +315,12 @@
       if ("IntersectionObserver" in window) {
         fig.classList.add("is-live");
         var io = new IntersectionObserver(function (entries) {
-          if (entries.some(function (e) { return e.isIntersecting; }) && !played) { io.disconnect(); play(); }
+          if (entries.some(function (e) { return e.isIntersecting; }) && !played) {
+            io.disconnect();
+            // Start when the browser is idle, so page start-up work goes first.
+            if ("requestIdleCallback" in window) window.requestIdleCallback(function () { if (!played) play(); }, { timeout: 900 });
+            else setTimeout(function () { if (!played) play(); }, 200);
+          }
         }, { threshold: 0.4 });
         io.observe(fig);
       } else { play(); }
