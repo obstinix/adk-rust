@@ -1,0 +1,92 @@
+[
+  {
+    "actions": {
+      "artifactDelta": {},
+      "stateDelta": {}
+    },
+    "author": "user",
+    "content": {
+      "parts": [
+        {
+          "text": "What's the weather in Paris?"
+        }
+      ],
+      "role": "user"
+    },
+    "id": "e-2",
+    "invocationId": "e-e-1",
+    "timestamp": 1798000000.0
+  },
+  {
+    "actions": {
+      "artifactDelta": {},
+      "stateDelta": {}
+    },
+    "author": "weather_assistant",
+    "content": {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "city": "Paris"
+            },
+            "id": "adk-e-4",
+            "name": "get_weather"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    "finishReason": "STOP",
+    "id": "e-3",
+    "invocationId": "e-e-1",
+    "timestamp": 1798000000.0,
+    "turnComplete": true
+  },
+  {
+    "actions": {
+      "artifactDelta": {},
+      "stateDelta": {}
+    },
+    "author": "weather_assistant",
+    "content": {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "adk-e-4",
+            "name": "get_weather",
+            "response": {
+              "city": "Paris",
+              "sky": "clear",
+              "temp_c": 21
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    "id": "e-5",
+    "invocationId": "e-e-1",
+    "timestamp": 1798000000.0
+  },
+  {
+    "actions": {
+      "artifactDelta": {},
+      "stateDelta": {}
+    },
+    "author": "weather_assistant",
+    "content": {
+      "parts": [
+        {
+          "text": "It's 21 °C and clear in Paris right now."
+        }
+      ],
+      "role": "model"
+    },
+    "finishReason": "STOP",
+    "id": "e-6",
+    "invocationId": "e-e-1",
+    "timestamp": 1798000000.0,
+    "turnComplete": true
+  }
+]

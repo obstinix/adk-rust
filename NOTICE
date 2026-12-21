@@ -11,4 +11,11 @@ The Porter stemmer in src/evaluation/rouge.rs is adapted from NLTK
 (nltk/stem/porter.py), Copyright (C) 2001-2026 NLTK Project, licensed under
 the Apache License, Version 2.0.
 
+The documentation site (docs/, not part of the crate) ships third-party
+assets under their own licenses:
+- Familjen Grotesk, IBM Plex Sans and JetBrains Mono, in docs/assets/fonts,
+  under the SIL Open Font License 1.1 (license texts beside the fonts).
+- GSAP 3, in docs/assets/vendor/gsap.min.js, Copyright GreenSock, under the
+  GSAP Standard "No Charge" License, https://gsap.com/standard-license.
+
 adkit is not affiliated with or endorsed by Google LLC.

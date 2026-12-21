@@ -56,6 +56,12 @@ markers, and pages include them with `--8<-- "tests/snippets/file.rs:name"`.
 change that breaks an example fails CI. Document only what is implemented,
 and say plainly what is not.
 
+The landing page's event ledger shows a real turn: `docs/assets/landing/turn.json`
+holds the events `tests/snippets/landing.rs` records, and the test fails if the
+file or the rows quoted in `docs/index.md` drift from what adkit stores. After an
+intended change, regenerate the file with
+`ADKIT_BLESS=1 cargo test --all-features --test doc_snippets landing`.
+
 ## License
 
 By contributing you agree that your contributions are licensed under the

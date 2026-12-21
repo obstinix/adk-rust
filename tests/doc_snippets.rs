@@ -8,6 +8,8 @@
 mod agents;
 #[path = "snippets/graphs.rs"]
 mod graphs;
+#[path = "snippets/landing.rs"]
+mod landing;
 #[path = "snippets/models.rs"]
 mod models;
 #[path = "snippets/quickstart.rs"]
