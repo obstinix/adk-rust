@@ -1,6 +1,6 @@
 ---
-title: adkit, the Agent Development Kit for Rust
-description: adkit implements the architecture of Google's Agent Development Kit (ADK) in Rust. Agents, tools, graph workflows and sessions, with every event stored before the agent continues.
+title: adkit, agents in Rust that keep their place
+description: adkit is an independent Rust implementation of the architecture of Google's Agent Development Kit (ADK). Every step of a turn is stored before the next one runs, so an agent can wait for a person, be dropped halfway, and carry on.
 template: home.html
 hide:
   - navigation
@@ -9,272 +9,166 @@ hide:
 ---
 
 <section class="hero" aria-labelledby="hero-title">
-<div class="wrap hero__grid">
-<div class="hero__text">
-<h1 id="hero-title" class="hero__title" tabindex="-1">ADK's architecture, in Rust.</h1>
-<p class="hero__lead">Agents, tools and graph workflows that store every event before continuing.</p>
-<div class="actions">
+<div class="wrap hero__head">
+<h1 id="hero-title" class="hero__title" tabindex="-1">Agents that keep their place.</h1>
+<p class="hero__lead">adkit is an independent Rust implementation of the architecture of Google’s Agent Development Kit. Every step is stored before the next one runs.</p>
+<div class="hero__actions">
 <a class="key key--primary" href="get-started/quickstart/">Read the quickstart</a>
 <a class="key" href="https://github.com/obstinix/adk-rust">View on GitHub</a>
 </div>
-<div class="cmd">
-<code class="cmd__text" id="install-command">cargo add adkit --git https://github.com/obstinix/adk-rust</code>
-<button type="button" class="cmd__copy" data-copy="install-command" aria-label="Copy the install command">Copy</button>
-</div>
-<p class="hero__note">Version 0.2.0, installed from GitHub until it is published on crates.io.</p>
 </div>
 
-<figure class="ledger" aria-labelledby="ledger-title" data-ledger>
-<div class="ledger__head">
-<span class="ledger__title" id="ledger-title">One turn, as the session stores it</span>
-<span class="ledger__count"><span data-ledger-count>4</span> <span data-ledger-noun>events</span> stored</span>
+<div class="wrap console" id="console">
+<div class="console__board">
+<p class="console__now" data-now data-from role="status">Order A-1042 has shipped and is travelling by rail.</p>
+<div class="chart">
+<div class="chart__places" aria-hidden="true"><span>You</span><span>Session</span><span>Model</span><span>Tool</span></div>
+<div class="chart__scroll" tabindex="0" role="region" aria-label="Chart of the turn. The stored events are listed below it.">
+<svg aria-hidden="true"><path class="chart__line" d="M14 29L24 29L54 87L84 145L194 145L224 87L274 203L509 203L559 87L589 145L804 145L834 87L864 29"/><circle class="chart__end" cx="14" cy="29" r="5"/><g class="chart__mark"><circle cx="54" cy="87" r="12"/><text class="chart__number" x="54" y="91.5" text-anchor="middle">1</text><text class="chart__label" x="56" y="66" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="224" cy="87" r="12"/><text class="chart__number" x="224" y="91.5" text-anchor="middle">2</text><text class="chart__label" x="224" y="66" text-anchor="middle">call</text></g><g class="chart__mark"><circle cx="559" cy="87" r="12"/><text class="chart__number" x="559" y="91.5" text-anchor="middle">3</text><text class="chart__label" x="559" y="66" text-anchor="middle">result</text></g><g class="chart__mark"><circle cx="834" cy="87" r="12"/><text class="chart__number" x="834" y="91.5" text-anchor="middle">4</text><text class="chart__label" x="832" y="66" text-anchor="end">reply</text></g><circle class="chart__end" cx="864" cy="29" r="5"/></svg>
 </div>
-<div class="ledger__body">
-<canvas class="ledger__field" aria-hidden="true"></canvas>
-<div class="ledger__rule" aria-hidden="true"><span>Runner</span></div>
-<ol class="ledger__rows">
-<li class="ledger__row" data-row="0"><span class="ledger__id">e-2</span><span class="ledger__who">user <em>text</em></span><code class="ledger__payload">What's the weather in Paris?</code><span class="ledger__mark">stored</span></li>
-<li class="ledger__row" data-row="1"><span class="ledger__id">e-3</span><span class="ledger__who">weather_assistant <em>function call</em></span><code class="ledger__payload">get_weather({"city":"Paris"})</code><span class="ledger__mark">stored</span></li>
-<li class="ledger__row" data-row="2"><span class="ledger__id">e-5</span><span class="ledger__who">weather_assistant <em>function response</em></span><code class="ledger__payload">{"city":"Paris","sky":"clear","temp_c":21}</code><span class="ledger__mark">stored</span></li>
-<li class="ledger__row" data-row="3"><span class="ledger__id">e-6</span><span class="ledger__who">weather_assistant <em>final response</em></span><code class="ledger__payload">It's 21 °C and clear in Paris right now.</code><span class="ledger__mark">stored</span></li>
+</div>
+<div class="console__controls">
+<form class="console__form">
+<label class="visually-hidden" for="say">Message to the shop agent</label>
+<input id="say" type="text" maxlength="200" autocomplete="off" placeholder="Write to the shop agent">
+<button class="key key--primary" type="submit" data-send disabled>Send</button>
+</form>
+<button class="key" type="button" data-drop disabled>Drop the turn</button>
+<div class="console__ask" data-ask hidden>
+<button class="key key--primary" type="button" data-answer="yes">Approve</button>
+<button class="key" type="button" data-answer="no">Reject</button>
+</div>
+<div class="console__say">
+<button type="button" data-say="Where is A-1042?" disabled>Where is A-1042?</button>
+<button type="button" data-say="Refund 120 euros for A-1042" disabled>Refund 120 euros for A-1042</button>
+</div>
+</div>
+</div>
+
+<div class="console__session">
+<div class="register">
+<div class="register__head">
+<h2 id="session">The session holds <span data-count>4</span> events</h2>
+<button type="button" class="plain-key" data-reset disabled>Start again</button>
+</div>
+<ol class="register__rows" data-rows>
+<li><button type="button" data-event="1"><span class="register__n">1</span><span class="register__who">user</span><span class="register__kind">message</span><span class="register__text">Where is A-1042?</span></button></li>
+<li><button type="button" data-event="2"><span class="register__n">2</span><span class="register__who">shop</span><span class="register__kind">call</span><span class="register__text">lookup_order({"order": "A-1042"})</span></button></li>
+<li><button type="button" data-event="3"><span class="register__n">3</span><span class="register__who">shop</span><span class="register__kind">result</span><span class="register__text">{"carrier": "rail", "order": "A-1042", "status": "shipped"}</span><span class="register__state">order = "A-1042"</span></button></li>
+<li><button type="button" data-event="4"><span class="register__n">4</span><span class="register__who">shop</span><span class="register__kind">reply</span><span class="register__text">Order A-1042 has shipped and is travelling by rail.</span></button></li>
 </ol>
-<p class="ledger__dropped" role="status" data-ledger-dropped hidden></p>
+<p class="register__about">This is adkit itself, compiled to WebAssembly and running on this page. Only the model is a stand-in: it follows <a href="https://github.com/obstinix/adk-rust/blob/main/playground/src/script.rs">a short script</a>, so nothing leaves your browser.</p>
 </div>
-<div class="ledger__foot">
-<div class="ledger__controls">
-<button type="button" class="key key--small" data-ledger-replay>Replay the turn</button>
-<button type="button" class="key key--small key--quiet" data-ledger-drop disabled>Drop the stream</button>
+<div class="inspect">
+<div class="inspect__tabs" role="tablist" aria-label="What to look at">
+<button type="button" role="tab" id="tab-event" aria-controls="pane-event" aria-selected="true" data-tab="event">Stored event</button>
+<button type="button" role="tab" id="tab-state" aria-controls="pane-state" aria-selected="false" tabindex="-1" data-tab="state">State</button>
+<button type="button" role="tab" id="tab-request" aria-controls="pane-request" aria-selected="false" tabindex="-1" data-tab="request">Sent to the model</button>
 </div>
-<figcaption class="ledger__source">The <a href="#the-code-behind-the-ledger">quickstart agent</a>, recorded in CI with a scripted model. <a href="https://github.com/obstinix/adk-rust/blob/main/tests/snippets/landing.rs">The test</a>, <a href="assets/landing/turn.json">the stored JSON</a>.</figcaption>
+<div class="inspect__pane" id="pane-event" role="tabpanel" aria-labelledby="tab-event" tabindex="0"><pre data-detail>Select an event to see it as it is stored.</pre></div>
+<div class="inspect__pane" id="pane-state" role="tabpanel" aria-labelledby="tab-state" tabindex="0" hidden><pre data-state>{
+  "order": "A-1042"
+}</pre></div>
+<div class="inspect__pane" id="pane-request" role="tabpanel" aria-labelledby="tab-request" tabindex="0" hidden><pre data-request>Nothing yet.</pre></div>
 </div>
-</figure>
-</div>
-</section>
-
-<section class="band" aria-labelledby="how-a-turn-runs">
-<div class="wrap split">
-<div class="split__text">
-<h2 id="how-a-turn-runs">How a turn runs</h2>
-<ol class="steps">
-<li>The runner loads the session, or creates it.</li>
-<li>It stores your message as an event.</li>
-<li>It runs the agent, which calls models and tools and yields events.</li>
-<li>Each event is stored, with its state changes, before the agent is polled again.</li>
-<li>Dropping the stream cancels the turn. What was stored stays.</li>
-</ol>
-<p class="more"><a href="get-started/concepts/">Key concepts</a></p>
-</div>
-<figure class="diagram" aria-labelledby="diagram-caption">
-<svg class="diagram__wide" viewBox="0 0 640 340" role="img" aria-labelledby="diagram-caption">
-<g class="d-edges">
-<path class="d-edge" data-step="1" d="M166 74H241"/><path class="d-head" d="M235 69l7 5-7 5"/>
-<path class="d-edge" data-step="6" d="M245 98H170"/><path class="d-head" d="M176 93l-7 5 7 5"/>
-<path class="d-edge" data-step="2" d="M395 74H470"/><path class="d-head" d="M464 69l7 5-7 5"/>
-<path class="d-edge" data-step="4" d="M474 98H399"/><path class="d-head" d="M405 93l-7 5 7 5"/>
-<path class="d-edge" data-step="3" d="M510 122V176"/><path class="d-edge" data-step="3" d="M588 122V176"/>
-<path class="d-edge d-edge--store" data-step="5" d="M320 122V244"/><path class="d-head d-head--store" d="M315 238l5 7 5-7"/>
-</g>
-<g class="d-nodes">
-<rect class="d-node" x="16" y="50" width="150" height="72" rx="8"/>
-<rect class="d-node d-node--runner" x="245" y="50" width="150" height="72" rx="8"/>
-<rect class="d-node" x="474" y="50" width="150" height="72" rx="8"/>
-<rect class="d-node" x="474" y="176" width="72" height="56" rx="8"/>
-<rect class="d-node" x="552" y="176" width="72" height="56" rx="8"/>
-<rect class="d-node d-node--session" x="245" y="248" width="150" height="72" rx="8"/>
-</g>
-<g class="d-labels">
-<text class="d-title" x="91" y="82" text-anchor="middle">Your app</text>
-<text class="d-sub" x="91" y="102" text-anchor="middle">CLI, server, A2A</text>
-<text class="d-title" x="320" y="82" text-anchor="middle">Runner</text>
-<text class="d-sub" x="320" y="102" text-anchor="middle">one turn per message</text>
-<text class="d-title" x="549" y="82" text-anchor="middle">Agent</text>
-<text class="d-sub" x="549" y="102" text-anchor="middle">LlmAgent, Workflow</text>
-<text class="d-title d-title--s" x="510" y="209" text-anchor="middle">Model</text>
-<text class="d-title d-title--s" x="588" y="209" text-anchor="middle">Tools</text>
-<text class="d-title" x="320" y="280" text-anchor="middle">Session</text>
-<text class="d-sub" x="320" y="300" text-anchor="middle">memory, SQLite, Postgres</text>
-<text class="d-edge-label" x="205" y="62" text-anchor="middle">message</text>
-<text class="d-edge-label" x="205" y="116" text-anchor="middle">events</text>
-<text class="d-edge-label" x="434" y="62" text-anchor="middle">run</text>
-<text class="d-edge-label" x="434" y="116" text-anchor="middle">event</text>
-<text class="d-edge-label d-edge-label--store" x="310" y="178" text-anchor="end">store the event</text>
-<text class="d-edge-label d-edge-label--store" x="310" y="196" text-anchor="end">and its state,</text>
-<text class="d-edge-label d-edge-label--store" x="310" y="214" text-anchor="end">then poll again</text>
-</g>
-</svg>
-<svg class="diagram__tall" viewBox="0 0 320 520" role="img" aria-labelledby="diagram-caption">
-<g class="d-edges">
-<path class="d-edge" data-step="1" d="M60 76V146"/><path class="d-head" d="M55 140l5 7 5-7"/>
-<path class="d-edge" data-step="6" d="M100 150V80"/><path class="d-head" d="M95 86l5-7 5 7"/>
-<path class="d-edge" data-step="2" d="M60 206V286"/><path class="d-head" d="M55 280l5 7 5-7"/>
-<path class="d-edge" data-step="4" d="M100 290V210"/><path class="d-head" d="M95 216l5-7 5 7"/>
-<path class="d-edge" data-step="3" d="M48 346V420"/><path class="d-edge" data-step="3" d="M112 346V420"/>
-<path class="d-edge d-edge--store" data-step="5" d="M160 178H204"/><path class="d-head d-head--store" d="M198 173l7 5-7 5"/>
-</g>
-<g class="d-nodes">
-<rect class="d-node" x="10" y="16" width="150" height="60" rx="8"/>
-<rect class="d-node d-node--runner" x="10" y="150" width="150" height="56" rx="8"/>
-<rect class="d-node" x="10" y="290" width="150" height="56" rx="8"/>
-<rect class="d-node" x="10" y="420" width="72" height="48" rx="8"/>
-<rect class="d-node" x="88" y="420" width="72" height="48" rx="8"/>
-<rect class="d-node d-node--session" x="208" y="150" width="102" height="56" rx="8"/>
-</g>
-<g class="d-labels">
-<text class="d-title" x="85" y="44" text-anchor="middle">Your app</text>
-<text class="d-sub" x="85" y="63" text-anchor="middle">CLI, server, A2A</text>
-<text class="d-title" x="85" y="184" text-anchor="middle">Runner</text>
-<text class="d-title" x="85" y="324" text-anchor="middle">Agent</text>
-<text class="d-title d-title--s" x="46" y="449" text-anchor="middle">Model</text>
-<text class="d-title d-title--s" x="124" y="449" text-anchor="middle">Tools</text>
-<text class="d-title" x="259" y="184" text-anchor="middle">Session</text>
-<text class="d-edge-label" x="54" y="116" text-anchor="end">message</text>
-<text class="d-edge-label" x="106" y="116">events</text>
-<text class="d-edge-label" x="54" y="252" text-anchor="end">run</text>
-<text class="d-edge-label" x="106" y="252">event</text>
-<text class="d-edge-label d-edge-label--store" x="208" y="230">store, then</text>
-<text class="d-edge-label d-edge-label--store" x="208" y="247">poll again</text>
-</g>
-</svg>
-<figcaption id="diagram-caption">Your app sends a message; the runner runs the agent, which calls models and tools. Each event the agent yields is stored in the session, with its state changes, before the runner polls the agent again.</figcaption>
-</figure>
-</div>
-</section>
-
-<section class="plain" aria-labelledby="the-code-behind-the-ledger">
-<div class="wrap code-split">
-<div class="code-split__text">
-<h2 id="the-code-behind-the-ledger">The code behind the ledger</h2>
-<p>This is the agent whose turn is recorded above. The test runs it with a scripted model and checks every stored event against the page.</p>
-<ul class="refs">
-<li><span class="refs__id">e-2</span><span>the message you pass to <code>run</code>, stored before the agent starts</span></li>
-<li><span class="refs__id">e-3</span><span>the model's call to <code>get_weather</code></span></li>
-<li><span class="refs__id">e-5</span><span>the tool's result</span></li>
-<li><span class="refs__id">e-6</span><span>the final reply</span></li>
-</ul>
-<p class="more"><a href="get-started/quickstart/">Run it with Gemini in the quickstart</a></p>
-</div>
-<div class="code-split__code" markdown>
-
-```rust
---8<-- "tests/snippets/landing.rs:agent"
-```
-
-```rust
---8<-- "tests/snippets/landing.rs:run"
-```
-
 </div>
 </div>
 </section>
 
-<section class="band" aria-labelledby="one-crate">
+<section class="cases" aria-labelledby="interruptions">
 <div class="wrap">
-<div class="section-head">
-<h2 id="one-crate">One crate. Turn on what you use.</h2>
-<p>Pick features to build the install command. The core needs no feature and no async runtime.</p>
+<h2 id="interruptions">Agents get interrupted. The session does not lose track.</h2>
+
+<div class="case">
+<div class="case__chart" tabindex="0" role="region" aria-label="Chart: a turn is dropped while its tool runs; the next message gets a normal reply."><svg class="chart__small" viewBox="0 -8 820 192" aria-hidden="true"><path class="chart__row" d="M96 23H820"/><text class="chart__place" x="0" y="28">You</text><path class="chart__row chart__row--session" d="M96 69H820"/><text class="chart__place" x="0" y="74">Session</text><path class="chart__row" d="M96 115H820"/><text class="chart__place" x="0" y="120">Model</text><path class="chart__row" d="M96 161H820"/><text class="chart__place" x="0" y="166">Tool</text><path class="chart__line" d="M112 23L118 23L136 69L154 115L194 115L212 69L220 69L247 161L317 161"/><path class="chart__line" d="M417 23L423 23L441 69L459 115L529 115L547 69L565 23"/><circle class="chart__end" cx="112" cy="23" r="5"/><g class="chart__mark"><circle cx="136" cy="69" r="12"/><text class="chart__number" x="136" y="73.5" text-anchor="middle">1</text><text class="chart__label" x="138" y="51" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="220" cy="69" r="12"/><text class="chart__number" x="220" y="73.5" text-anchor="middle">2</text><text class="chart__label" x="220" y="51" text-anchor="middle">call</text></g><path class="chart__stop" d="M317 148V174"/><text class="chart__note" x="327" y="151">dropped</text><circle class="chart__end" cx="417" cy="23" r="5"/><g class="chart__mark"><circle cx="441" cy="69" r="12"/><text class="chart__number" x="441" y="73.5" text-anchor="middle">3</text><text class="chart__label" x="443" y="51" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="547" cy="69" r="12"/><text class="chart__number" x="547" y="73.5" text-anchor="middle">4</text><text class="chart__label" x="545" y="51" text-anchor="end">reply</text></g><circle class="chart__end" cx="565" cy="23" r="5"/></svg></div>
+<div class="case__text">
+<h3>Someone closes the tab</h3>
+<p>Drop the stream and the turn is cancelled, down to the tool that is running. The next turn starts clean: the half-finished call stays in the session but is not sent to the model.</p>
+<div class="case__links"><button type="button" class="key" data-run="drop" disabled>Run this case</button><a href="runtime/streaming/">Streaming and cancellation</a></div>
 </div>
-<form class="features" data-features aria-labelledby="one-crate">
-<table class="features__table">
-<thead><tr><th scope="col">Feature</th><th scope="col">Adds</th><th scope="col" class="num">Rust</th></tr></thead>
-<tbody>
-<tr><td><label class="flag"><input type="checkbox" checked disabled data-feature=""> core</label></td><td>Agents, workflows, graph workflows, the runner, sessions, artifacts, memory, plugins</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" checked data-feature="gemini" data-default data-rust="1.85"> gemini</label></td><td>The Gemini API client (on by default)</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="vertex" data-rust="1.93"> vertex</label></td><td>Gemini on Vertex AI with Google credentials</td><td class="num">1.93</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="openai" data-rust="1.85"> openai</label></td><td>OpenAI and compatible servers: Ollama, vLLM, OpenRouter</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="anthropic" data-rust="1.94.1"> anthropic</label></td><td>Claude, through Anthropic's Rust SDK</td><td class="num">1.94.1</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="mcp" data-rust="1.88"> mcp</label></td><td>Tools from MCP servers, over stdio or HTTP</td><td class="num">1.88</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="sqlite" data-rust="1.94"> sqlite</label></td><td>Sessions in SQLite</td><td class="num">1.94</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="postgres" data-rust="1.94"> postgres</label></td><td>Sessions in PostgreSQL</td><td class="num">1.94</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="file-artifacts" data-rust="1.85"> file-artifacts</label></td><td>Versioned artifacts on disk</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="a2a" data-rust="1.85"> a2a</label></td><td>Serve agents and call remote ones over A2A</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="otel" data-rust="1.85"> otel</label></td><td>OpenTelemetry export of the tracing spans</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="eval" data-rust="1.85"> eval</label></td><td>ADK eval sets and their two deterministic metrics</td><td class="num">1.85</td></tr>
-<tr><td><label class="flag"><input type="checkbox" data-feature="testing" data-rust="1.85"> testing</label></td><td>A scripted mock model for tests</td><td class="num">1.85</td></tr>
-</tbody>
-</table>
+</div>
+
+<div class="case">
+<div class="case__chart" tabindex="0" role="region" aria-label="Chart: a tool call asks for approval and the turn ends; an hour later the approval starts a turn that runs the tool and replies."><svg class="chart__small" viewBox="0 -8 820 192" aria-hidden="true"><path class="chart__row" d="M96 23H820"/><text class="chart__place" x="0" y="28">You</text><path class="chart__row chart__row--session" d="M96 69H820"/><text class="chart__place" x="0" y="74">Session</text><path class="chart__row" d="M96 115H820"/><text class="chart__place" x="0" y="120">Model</text><path class="chart__row" d="M96 161H820"/><text class="chart__place" x="0" y="166">Tool</text><path class="chart__line" d="M112 23L118 23L136 69L154 115L194 115L212 69L220 69L304 69L388 69L406 23L414 23"/><path class="chart__line" d="M564 23L582 69L609 161L659 161L686 69L704 115L744 115L762 69L770 69L788 23"/><circle class="chart__end" cx="112" cy="23" r="5"/><g class="chart__mark"><circle cx="136" cy="69" r="12"/><text class="chart__number" x="136" y="73.5" text-anchor="middle">1</text><text class="chart__label" x="138" y="51" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="220" cy="69" r="12"/><text class="chart__number" x="220" y="73.5" text-anchor="middle">2</text><text class="chart__label" x="220" y="51" text-anchor="middle">call</text></g><g class="chart__mark"><circle cx="304" cy="69" r="12"/><text class="chart__number" x="304" y="73.5" text-anchor="middle">3</text><text class="chart__label" x="304" y="51" text-anchor="middle">asks you</text></g><g class="chart__mark"><circle cx="388" cy="69" r="12"/><text class="chart__number" x="388" y="73.5" text-anchor="middle">4</text><text class="chart__label" x="386" y="51" text-anchor="end">held</text></g><circle class="chart__lamp" cx="414" cy="23" r="8"/><path class="chart__pause" d="M422 23H564"/><text class="chart__note" x="432" y="12">an hour, or a restart</text><g class="chart__mark"><circle cx="582" cy="69" r="12"/><text class="chart__number" x="582" y="73.5" text-anchor="middle">5</text><text class="chart__label" x="584" y="51" text-anchor="start">approved</text></g><g class="chart__mark"><circle cx="686" cy="69" r="12"/><text class="chart__number" x="686" y="73.5" text-anchor="middle">6</text><text class="chart__label" x="686" y="51" text-anchor="middle">result</text></g><g class="chart__mark"><circle cx="770" cy="69" r="12"/><text class="chart__number" x="770" y="73.5" text-anchor="middle">7</text><text class="chart__label" x="768" y="51" text-anchor="end">reply</text></g><circle class="chart__end" cx="788" cy="23" r="5"/></svg></div>
+<div class="case__text">
+<h3>A person has to decide</h3>
+<p>A tool can ask before it runs. The question is an event like any other, so the answer can come an hour later, or after a restart if the session is in a database. The tool then runs with the arguments the person saw.</p>
+<div class="case__links"><button type="button" class="key" data-run="ask" disabled>Run this case</button><a href="tools/confirmation/">Approval and long-running tools</a></div>
+</div>
+</div>
+
+<div class="case">
+<div class="case__chart" tabindex="0" role="region" aria-label="Chart: a second message is held until the first turn has replied, then runs."><svg class="chart__small" viewBox="0 -8 820 192" aria-hidden="true"><path class="chart__row" d="M96 23H820"/><text class="chart__place" x="0" y="28">You</text><path class="chart__row chart__row--session" d="M96 69H820"/><text class="chart__place" x="0" y="74">Session</text><path class="chart__row" d="M96 115H820"/><text class="chart__place" x="0" y="120">Model</text><path class="chart__row" d="M96 161H820"/><text class="chart__place" x="0" y="166">Tool</text><path class="chart__line" d="M112 23L118 23L136 69L154 115L304 115L322 69L340 23"/><circle class="chart__end" cx="112" cy="23" r="5"/><g class="chart__mark"><circle cx="136" cy="69" r="12"/><text class="chart__number" x="136" y="73.5" text-anchor="middle">1</text><text class="chart__label" x="138" y="51" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="322" cy="69" r="12"/><text class="chart__number" x="322" y="73.5" text-anchor="middle">2</text><text class="chart__label" x="320" y="51" text-anchor="end">reply</text></g><circle class="chart__end" cx="340" cy="23" r="5"/><circle class="chart__lamp" cx="212" cy="23" r="8"/><path class="chart__pause" d="M220 23H368"/><text class="chart__note" x="230" y="12">second message, held</text><path class="chart__line" d="M368.0 23L372 23L390 69L408 115L498 115L516 69L534 23"/><circle class="chart__end" cx="368.0" cy="23" r="5"/><g class="chart__mark"><circle cx="390" cy="69" r="12"/><text class="chart__number" x="390" y="73.5" text-anchor="middle">3</text><text class="chart__label" x="392" y="51" text-anchor="start">message</text></g><g class="chart__mark"><circle cx="516" cy="69" r="12"/><text class="chart__number" x="516" y="73.5" text-anchor="middle">4</text><text class="chart__label" x="514" y="51" text-anchor="end">reply</text></g><circle class="chart__end" cx="534" cy="23" r="5"/></svg></div>
+<div class="case__text">
+<h3>Two messages arrive at once</h3>
+<p>A runner lets one turn at a time into a session. The second message is refused with an error you can handle, or held until the first turn is done. You choose which.</p>
+<div class="case__links"><a href="runtime/">The runner</a></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="agent" aria-labelledby="the-agent">
+<div class="wrap agent__grid">
+<div class="agent__text">
+<h2 id="the-agent">This is the agent you just ran</h2>
+<ul class="agent__notes">
+<li data-lines="6-15"><a href="tools/function-tools/">Tools are functions.</a> Their argument types become the schema the model sees, and bad arguments never reach your code.</li>
+<li data-lines="23-23"><a href="sessions/state/">State travels with the event.</a> It is stored together with the tool’s result, or not at all.</li>
+<li data-lines="37-37"><a href="tools/confirmation/">Ask first, when it matters.</a> Refunds over 50 euros wait for you.</li>
+<li data-lines="40-40"><a href="models/">Any model.</a> Gemini, OpenAI-compatible servers, Claude, or your own <code>Model</code>, like the script behind this page.</li>
+</ul>
+</div>
+<div class="agent__code" markdown>
+
+```rust
+--8<-- "playground/src/shop.rs:agent"
+```
+
+</div>
+</div>
+</section>
+
+<section class="parts" aria-labelledby="parts">
+<div class="wrap">
+<div class="parts__head">
+<h2 id="parts">One crate. Take the parts you need.</h2>
+<p>The core has agents, workflow agents, graph workflows, sessions, memory and plugins. It needs no feature and no particular async runtime.</p>
+</div>
+<form class="features" aria-labelledby="parts">
+<fieldset><legend>Models</legend><label class="feature"><input type="checkbox" name="gemini" data-needs="1.85" checked><span class="feature__name">gemini</span><span class="feature__text">The Gemini API. On by default.</span></label><label class="feature"><input type="checkbox" name="vertex" data-needs="1.93"><span class="feature__name">vertex</span><span class="feature__text">Gemini on Vertex AI, with Google credentials.</span></label><label class="feature"><input type="checkbox" name="openai" data-needs="1.85"><span class="feature__name">openai</span><span class="feature__text">OpenAI and compatible servers: Ollama, vLLM, OpenRouter.</span></label><label class="feature"><input type="checkbox" name="anthropic" data-needs="1.94.1"><span class="feature__name">anthropic</span><span class="feature__text">Claude, through Anthropic’s Rust SDK.</span></label></fieldset><fieldset><legend>Storage</legend><label class="feature"><input type="checkbox" name="sqlite" data-needs="1.94"><span class="feature__name">sqlite</span><span class="feature__text">Sessions in SQLite.</span></label><label class="feature"><input type="checkbox" name="postgres" data-needs="1.94"><span class="feature__name">postgres</span><span class="feature__text">Sessions in PostgreSQL.</span></label><label class="feature"><input type="checkbox" name="file-artifacts" data-needs="1.85"><span class="feature__name">file-artifacts</span><span class="feature__text">Versioned files on disk.</span></label></fieldset><fieldset><legend>Protocols</legend><label class="feature"><input type="checkbox" name="mcp" data-needs="1.88"><span class="feature__name">mcp</span><span class="feature__text">Tools from MCP servers, over stdio or HTTP.</span></label><label class="feature"><input type="checkbox" name="a2a" data-needs="1.85"><span class="feature__name">a2a</span><span class="feature__text">Serve agents and call remote ones.</span></label></fieldset><fieldset><legend>Quality</legend><label class="feature"><input type="checkbox" name="testing" data-needs="1.85"><span class="feature__name">testing</span><span class="feature__text">A scripted model for your tests.</span></label><label class="feature"><input type="checkbox" name="eval" data-needs="1.85"><span class="feature__name">eval</span><span class="feature__text">ADK eval sets and two deterministic metrics.</span></label><label class="feature"><input type="checkbox" name="otel" data-needs="1.85"><span class="feature__name">otel</span><span class="feature__text">OpenTelemetry export of the spans.</span></label></fieldset>
 <div class="features__out">
-<div class="cmd cmd--wide">
-<code class="cmd__text" id="feature-command" aria-live="polite">cargo add adkit --git https://github.com/obstinix/adk-rust</code>
-<button type="button" class="cmd__copy" data-copy="feature-command" aria-label="Copy this install command">Copy</button>
-</div>
-<p class="features__rust" aria-live="polite">Needs Rust <span data-rust-out>1.85</span> or newer.</p>
-<p class="more"><a href="reference/cargo-features/">Cargo features</a></p>
+<code id="feature-command" aria-live="polite">cargo add adkit --git https://github.com/obstinix/adk-rust</code>
+<button type="button" class="key key--primary" data-copy="feature-command" aria-label="Copy the install command">Copy</button>
+<p>Needs Rust <span data-rust>1.85</span> or newer. Version 0.2.0 installs from GitHub until it is on crates.io.</p>
 </div>
 </form>
 </div>
 </section>
 
-<section class="plain" aria-labelledby="workflows-that-wait">
-<div class="wrap split split--flip">
-<div class="split__text">
-<h2 id="workflows-that-wait">Workflows that wait for a person</h2>
-<p>A graph workflow routes on each node's output. A node can stop to ask for approval; the next message resumes it, even after a restart with a persistent session service.</p>
-<figure class="graph" aria-label="The expense workflow: check routes small amounts to pay and large ones to review, which waits for a person and routes approved expenses to pay and rejected ones to refuse.">
-<svg viewBox="0 0 484 196" aria-hidden="true">
-<path class="d-edge" d="M62 98H104"/><path class="d-head" d="M98 93l7 5-7 5"/>
-<path class="d-edge" d="M176 88L246 52"/><path class="d-head" d="M238 51l9 0-4 8"/>
-<path class="d-edge" d="M176 108L246 144"/><path class="d-head" d="M243 136l4 8-9 0"/>
-<path class="d-edge" d="M282 136V64"/><path class="d-head" d="M277 70l5-7 5 7"/>
-<path class="d-edge" d="M318 156H398"/><path class="d-head" d="M392 151l7 5-7 5"/>
-<rect class="d-node" x="10" y="78" width="52" height="40" rx="8"/>
-<rect class="d-node" x="106" y="78" width="70" height="40" rx="8"/>
-<rect class="d-node" x="246" y="22" width="72" height="40" rx="8"/>
-<rect class="d-node d-node--wait" x="246" y="136" width="72" height="40" rx="8"/>
-<rect class="d-node" x="400" y="136" width="74" height="40" rx="8"/>
-<text class="d-sub" x="36" y="102" text-anchor="middle">START</text>
-<text class="d-title d-title--s" x="141" y="103" text-anchor="middle">check</text>
-<text class="d-title d-title--s" x="282" y="47" text-anchor="middle">pay</text>
-<text class="d-title d-title--s" x="282" y="161" text-anchor="middle">review</text>
-<text class="d-title d-title--s" x="437" y="161" text-anchor="middle">refuse</text>
-<text class="d-edge-label" x="196" y="58">small</text>
-<text class="d-edge-label" x="188" y="150">large</text>
-<text class="d-edge-label" x="290" y="104">approved</text>
-<text class="d-edge-label" x="358" y="146" text-anchor="middle">rejected</text>
-</svg>
-</figure>
-<p class="more"><a href="graphs/human-input/">Human input in graph workflows</a></p>
+<section class="relation" aria-labelledby="relation-to-adk">
+<div class="wrap relation__grid">
+<div>
+<h2 id="relation-to-adk">ADK’s model, checked against ADK</h2>
+<p>adkit is a community project. Google does not develop, maintain or endorse it. In CI, ADK for Python loads the sessions adkit writes, and the two talk to each other over A2A.</p>
+<p><a href="reference/compatibility/">The full compatibility report</a></p>
 </div>
-<figure class="transcript" aria-labelledby="transcript-caption">
-<pre><code><span class="t-in">&gt; $42</span>
-  Paid $42.00.
-<span class="t-in">&gt; $250</span>
-  <span class="t-ask">[expenses asks] Approve an expense of $250.00? (yes/no)</span>
-<span class="t-in">&gt; yes</span>
-  Paid $250.00.
-<span class="t-in">&gt; $900</span>
-  <span class="t-ask">[expenses asks] Approve an expense of $900.00? (yes/no)</span>
-<span class="t-in">&gt; no</span>
-  The $900.00 expense was rejected.</code></pre>
-<figcaption id="transcript-caption"><code>cargo run --example graph_approval</code>, no API key needed.</figcaption>
-</figure>
-</div>
-</section>
-
-<section class="band" aria-labelledby="relation-to-adk">
-<div class="wrap">
-<div class="section-head">
-<h2 id="relation-to-adk">Same model as ADK. Not an official SDK.</h2>
-<p>adkit is an independent community project, not developed or endorsed by Google. Its events, sessions and eval sets use ADK Python's JSON, checked in both directions in CI.</p>
-</div>
-<table class="compat">
-<tbody>
-<tr><th scope="row"><span class="status status--same">Same as ADK</span></th><td>The runner loop and events, state scopes, LLM agents and callbacks, tool approval, workflow agents and transfer, graph routing, joins and retries</td></tr>
-<tr><th scope="row"><span class="status status--adapted">Adapted for Rust</span></th><td>Builders, async streams and <code>Result</code>; the Gemini client; tracing spans named after the OpenTelemetry GenAI conventions</td></tr>
-<tr><th scope="row"><span class="status status--extension">Added</span></th><td>OpenAI-compatible and Claude clients; dropping a turn's stream cancels it</td></tr>
-<tr><th scope="row"><span class="status status--partial">Partial</span></th><td>Human input in graphs, compaction, MCP (tools only), A2A (no push notifications), evaluation (two metrics)</td></tr>
-<tr><th scope="row"><span class="status status--missing">Not yet</span></th><td>Live audio, code executors, nested workflows</td></tr>
-</tbody>
-</table>
-<p class="more"><a href="reference/compatibility/">The compatibility report</a></p>
+<dl>
+<div><dt>Same as ADK</dt><dd>The runner loop and events, state scopes, LLM agents and callbacks, tool approval, workflow agents and transfer, graph routing, joins and retries</dd></div>
+<div><dt>Made for Rust</dt><dd>Builders, streams and <code>Result</code>, the Gemini client, and spans named after OpenTelemetry’s GenAI conventions</dd></div>
+<div><dt>Added</dt><dd>OpenAI-compatible and Claude clients, cancelling a turn by dropping it, one turn at a time per session</dd></div>
+<div><dt>Partial</dt><dd>Human input in graphs, compaction, MCP (tools only), A2A (no push notifications), evaluation (two metrics)</dd></div>
+<div><dt>Not yet</dt><dd>Live audio, code executors, nested workflows</dd></div>
+</dl>
 </div>
 </section>
 
 <section class="closing" aria-labelledby="start">
 <div class="wrap closing__grid">
-<h2 id="start">Start with the quickstart.</h2>
+<h2 id="start">Write one with a real model.</h2>
 <div>
-<p>Build an agent with a tool, run it against Gemini, and test it without an API key.</p>
-<div class="actions">
+<p>The quickstart builds an agent with a tool, runs it on Gemini, and tests it without an API key.</p>
+<div class="hero__actions">
 <a class="key key--primary" href="get-started/quickstart/">Read the quickstart</a>
 <a class="key" href="reference/examples/">Examples</a>
 <a class="key" href="api/adkit/">API reference</a>

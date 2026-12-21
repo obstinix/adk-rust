@@ -1,0 +1,33 @@
+# The engine behind the home page of the documentation site: adkit compiled to
+# WebAssembly, with a scripted model. Not published. Build it with
+# playground/build.sh.
+[package]
+name = "adkit-playground"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+adkit = { path = "..", default-features = false }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[workspace]

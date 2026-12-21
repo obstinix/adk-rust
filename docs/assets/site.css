@@ -1,10 +1,3 @@
-/* Hallmark · shape: Workbench · genre: modern-minimal · theme: Cobalt (deal 2/3, seed rust-crate-building-agents-cc81·e872bead·2026-12-21·r0, palette refined: cobalt ink, oxide red ink, brass) · redesign: full
- * hero: Stage · nav: Material header and tabs, kept · footer: Material footer, kept · imagery: the product (a recorded turn) · signature: the event ledger, a real turn stored event by event
- * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the docs keep Material's chrome; restyled through tokens, not rebuilt */
-/* Hallmark · waive 34, 6a, 10a, 15, 39a, 56, 62 for assets/stylesheets/main.*.min.css · third-party Material theme CSS; overridden here where it matters (overflow, focus) */
-/* Hallmark · waive 34, 56 for .md-sidebar · Material's off-canvas phone drawer and its sticky title, parked off screen by design */
-/* Hallmark · waive 48 · tokens live in Material's scheme blocks ([data-md-color-scheme] on body), the theme blocks of this site; sloplint's token selector does not know that attribute */
 
 /* adkit · shared design tokens and the documentation theme (MkDocs Material).
    Every colour is a token declared in one of the two scheme blocks below;
@@ -37,18 +30,13 @@
   --font-display: "Familjen Grotesk", "IBM Plex Sans", system-ui, sans-serif;
   --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
-  --md-text-font-family: var(--font-body);
-  --md-code-font-family: var(--font-mono);
-
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --dur-press: 140ms;
   --dur-short: 200ms;
-  --dur-draw: 520ms;
 
-  --radius-key: 6px;
-  --radius-panel: 10px;
-  --cut: 14px;
+  --radius-key: 3px;
+  --radius-panel: 3px;
   --hair: 1px;
 }
 
@@ -74,14 +62,17 @@
   --c-oxide-wash: oklch(95.2% 0.028 32);
   --c-success: oklch(46% 0.110 155);
   --c-warning: oklch(52% 0.115 70);
-  --c-key-face: oklch(99.6% 0.002 252);
-  --c-key-edge: oklch(80% 0.018 258);
+  --c-tint: oklch(94.4% 0.014 262);
+  --c-tint-2: oklch(90.5% 0.024 262);
+  /* the field: the first screen of the home page */
+  --c-field: oklch(43% 0.200 264);
+  --c-field-2: oklch(37% 0.180 264);
+  --c-field-3: oklch(32.5% 0.155 264);
+  --c-field-line: oklch(82% 0.070 262);
+  --c-on-field: oklch(99% 0.004 262);
+  --c-signal: oklch(87% 0.150 88);
   --c-field-edge: oklch(60% 0.022 260);
   --c-shadow: oklch(19% 0.035 266 / 0.07);
-  --c-glyph-1: oklch(87% 0.030 258);
-  --c-glyph-2: oklch(77% 0.060 260);
-  --c-glyph-3: oklch(62% 0.110 262);
-  --c-glyph-4: oklch(48% 0.160 263);
 
   /* graphite: the code material, the same in both schemes */
   --c-code-bg: oklch(20.5% 0.030 266);
@@ -116,14 +107,17 @@
   --c-oxide-wash: oklch(25% 0.050 32);
   --c-success: oklch(76% 0.120 155);
   --c-warning: oklch(82% 0.115 80);
-  --c-key-face: oklch(23% 0.027 264);
-  --c-key-edge: oklch(12% 0.020 264);
+  --c-tint: oklch(21.5% 0.028 264);
+  --c-tint-2: oklch(26.5% 0.036 264);
+  /* the field: the first screen of the home page */
+  --c-field: oklch(34% 0.150 264);
+  --c-field-2: oklch(28% 0.120 264);
+  --c-field-3: oklch(24% 0.100 264);
+  --c-field-line: oklch(74% 0.080 262);
+  --c-on-field: oklch(97% 0.008 262);
+  --c-signal: oklch(87% 0.150 88);
   --c-field-edge: oklch(52% 0.030 262);
   --c-shadow: oklch(5% 0.020 264 / 0.45);
-  --c-glyph-1: oklch(34% 0.050 262);
-  --c-glyph-2: oklch(39% 0.075 262);
-  --c-glyph-3: oklch(54% 0.110 262);
-  --c-glyph-4: oklch(72% 0.125 262);
 
   --c-code-bg: oklch(12.6% 0.020 264);
   --c-code-bg-2: oklch(18% 0.025 264);
@@ -186,6 +180,8 @@
 }
 
 /* ---- Base ---- */
+/* Material sets these two on body, so :root would be too early. */
+body { --md-text-font-family: var(--font-body); --md-code-font-family: var(--font-mono); }
 html, body { overflow-x: clip; }
 body { -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--c-accent-wash); color: var(--c-ink); }
@@ -222,6 +218,20 @@ body { -webkit-font-smoothing: antialiased; }
 .md-search__output:focus-visible, .md-search-result__link:focus-visible { outline: 2px solid var(--c-focus); outline-offset: -2px; }
 /* The theme toggle focuses a visually hidden radio; show the ring on the toggle the visitor sees. */
 .md-header__option:has(.md-option:focus-visible) label.md-header__button:not([hidden]) { outline: 2px solid var(--c-focus); outline-offset: 2px; opacity: 1; }
+
+/* On wide screens the tabs share the header's row. */
+@media screen and (min-width: 76.25em) {
+  .md-header { position: sticky; }
+  .md-tabs { position: absolute; inset: 0; background: none; border: 0; pointer-events: none; }
+  .md-tabs .md-grid { display: flex; align-items: center; height: 100%; }
+  .md-tabs__list { padding-left: 6.4rem; }
+  .md-tabs__link { pointer-events: auto; }
+  .md-tabs__list { contain: none; height: auto; overflow: visible; }
+  .md-tabs__item { height: auto; padding-inline: 0.55rem; }
+  .md-tabs__link { margin: 0; font-size: 0.75rem; line-height: 2.4rem; }
+  .md-header__topic + .md-header__topic { display: none; }
+  .md-header__title--active .md-header__topic { opacity: 1; transform: none; pointer-events: auto; z-index: 0; }
+}
 
 /* search */
 .md-search__form { background-color: var(--c-paper-sunk); border: var(--hair) solid var(--c-field-edge); border-radius: var(--radius-key); box-shadow: none; }
@@ -271,9 +281,10 @@ body { -webkit-font-smoothing: antialiased; }
 .md-typeset .requires { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.6em 0 1.2em; }
 .md-typeset .requires span { font-size: 0.66rem; line-height: 1; padding: 0.38em 0.6em; border-radius: 4px; background: var(--c-paper-sunk); border: var(--hair) solid var(--c-rule); color: var(--c-ink-2); }
 .md-typeset .requires span code { font-size: 1em; background: none; padding: 0; border: 0; }
-.md-typeset figure.diagram { display: block; width: 100%; max-width: none; margin: 1.2em 0 1.6em; padding: 1.6em 1.2em 1em; background: var(--c-band); border: var(--hair) solid var(--c-rule); border-radius: var(--radius-panel); }
-.md-typeset figure.diagram img { display: block; width: 100%; max-width: 900px; margin: 0 auto; }
-.md-typeset figure.diagram figcaption { font-size: 0.72rem; font-style: normal; text-align: left; max-width: none; margin: 1em 0 0; color: var(--c-ink-2); }
+.md-typeset figure.diagram { display: block; width: 100%; max-width: none; margin: 1.2em 0 1.6em; }
+.md-typeset figure.diagram p { margin: 0; }
+.md-typeset figure.diagram img { display: block; width: 100%; max-width: 900px; margin: 0; border-radius: var(--radius-panel); }
+.md-typeset figure.diagram figcaption { font-size: 0.72rem; font-style: normal; text-align: left; max-width: none; margin: 0.8em 0 0; color: var(--c-ink-2); }
 
 /* ---- Footer ---- */
 .md-footer { border-top: var(--hair) solid var(--c-rule); }
@@ -291,7 +302,7 @@ body { -webkit-font-smoothing: antialiased; }
   .md-typeset pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 
-/* ---- The mark: a ledger page cut like the ledger panel, events meeting the runner rule ---- */
+/* ---- The mark: a page of stored events beside the runner rule ---- */
 .adkit-mark { display: block; width: 1.3rem; height: 1.3rem; }
 .adkit-mark__tile { fill: var(--c-accent); }
 .adkit-mark__ink { stroke: var(--c-on-accent); }

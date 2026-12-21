@@ -28,6 +28,14 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements.txt
       - run: pip install -r docs/requirements.txt
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Build the home page's engine
+        run: sh playground/build.sh
       - name: Build the guides
         run: mkdocs build --strict
       - uses: dtolnay/rust-toolchain@nightly

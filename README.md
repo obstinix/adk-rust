@@ -18,7 +18,8 @@ Python.
 > `adkit` is an independent community project. It is not affiliated with,
 > maintained or endorsed by Google, and it is not an official ADK SDK.
 
-**[Documentation](https://obstinix.github.io/adk-rust/)** ·
+**[Run an agent in your browser](https://obstinix.github.io/adk-rust/#console)** ·
+[Documentation](https://obstinix.github.io/adk-rust/get-started/) ·
 [Quickstart](https://obstinix.github.io/adk-rust/get-started/quickstart/) ·
 [API reference](https://obstinix.github.io/adk-rust/api/adkit/) ·
 [ADK compatibility](https://obstinix.github.io/adk-rust/reference/compatibility/)

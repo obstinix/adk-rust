@@ -1,413 +1,634 @@
-/* adkit · landing page behaviour. Loaded only by docs/overrides/home.html.
- *
- * - The headline decodes on hover, keyboard focus in the hero, or a tap.
- * - The ledger replays one recorded turn: each event streams in as its real
- *   stored JSON and is written to the session before the next one starts.
- *   "Drop the stream" cancels the turn; what was stored stays.
- * - The turn diagram draws its edges once, in the order a turn uses them.
- * - The feature table builds the install command.
- *
- * Everything is visible without this script. Under prefers-reduced-motion the
- * decode is cut, the ledger shows the stored turn and the diagram is static.
+/* The home page: adkit's engine (playground/, compiled to WebAssembly) and a
+ * chart of what it does, after E. J. Marey's train schedules. Everything drawn
+ * while a turn runs comes from the events the engine yields and the session it
+ * stores. Without scripts the page shows a drawn turn and all of its text.
  */
-(function () {
-  "use strict";
+const build = new URL(import.meta.url).search;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  var hasGsap = typeof window.gsap !== "undefined";
+/* ---- The chart: time runs right, one row per place a turn can be --------- */
 
-  /* A small integer hash: the same inputs always give the same glyph, so two
-     runs look alike and nothing depends on the frame rate. */
-  function hash(a, b, c) {
-    var h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x2545f491);
-    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-    h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+const YOU = 0, SESSION = 1, MODEL = 2, TOOL = 3;
+const SVG = "http://www.w3.org/2000/svg";
+const MOVE = 420;      // px per second between places
+const WAIT = 170;      // px per second while the turn waits somewhere
+const MARK_GAP = 104;  // room for the label of a stored event
+/** Beside the mark when the line passes above it, over it otherwise. */
+const ANCHOR = { message: "start", approved: "start", rejected: "start", reply: "end", held: "end" };
+
+const node = (name, attributes = {}, text) => {
+  const el = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+
+class Chart {
+  constructor(root, onSelect) {
+    this.scroller = $(".chart__scroll", root);
+    this.svg = $("svg", root);
+    this.onSelect = onSelect;
+    this.start();
   }
 
-  /* ------------------------------------------------------------------ */
-  /* The headline decode                                                 */
-  /* ------------------------------------------------------------------ */
+  y(row) {
+    // The rows' height is set in CSS, so labels and lines always agree.
+    this.pitch = parseFloat(getComputedStyle(this.svg).getPropertyValue("--row")) || 58;
+    return (row + 0.5) * this.pitch;
+  }
 
-  var GLYPHS = "0101/%#&<>{}=::..__";
-  var RATE = 20;      // glyph changes per second, whatever the frame rate
-  var HOLD = 90;      // ms of cipher before the first letter lands
-  var STAGGER = 24;   // ms between one letter landing and the next
-  var JITTER = 14;    // ms either way, so the wave is not mechanical
+  clear() {
+    cancelAnimationFrame(this.frame);
+    this.svg.replaceChildren();
+    this.start();
+  }
 
-  function initDecode(title) {
-    if (!title) return;
-    var text = title.textContent.replace(/\s+/g, " ").trim();
-    var running = false, armed = true, seed = 1;
+  start() {
+    Object.assign(this, { x: 14, row: YOU, lastMark: -Infinity, queue: [], move: null, path: null, frame: 0, active: false });
+    this.svg.style.width = "100%";
+    this.scroller.scrollLeft = 0;
+    this.scale = this.scroller.clientWidth < 700 ? 0.55 : 1;
+  }
 
-    // Measure every character where the browser put it, kerning included.
-    function measure() {
-      var node = title.firstChild, rects = [];
-      var base = title.getBoundingClientRect();
-      if (!node || node.nodeType !== 3) return null;
-      var range = document.createRange();
-      for (var i = 0; i < node.length; i++) {
-        range.setStart(node, i); range.setEnd(node, i + 1);
-        var r = range.getClientRects()[0];
-        if (!r) { rects.push(null); continue; }
-        rects.push({ ch: node.data[i], x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
+  /** Starts a new line where the last one ended; `linked` joins the two. */
+  begin(linked) {
+    this.flush();
+    if (this.path) {
+      const from = this.x;
+      this.x += 64;
+      if (linked) {
+        this.svg.append(node("path", { class: "chart__pause", d: `M${from} ${this.y(YOU)}H${this.x}` }));
       }
-      return rects;
     }
+    this.lamp?.remove();
+    this.row = YOU;
+    this.path = node("path", { class: "chart__line" });
+    this.d = `M${this.x} ${this.y(YOU)}`;
+    this.svg.prepend(this.path);
+    this.svg.append(node("circle", { class: "chart__end", cx: this.x, cy: this.y(YOU), r: 5 }));
+    this.active = true;
+    this.last = performance.now();
+    if (!reduce.matches) this.frame = requestAnimationFrame((t) => this.tick(t));
+  }
 
-    function run() {
-      if (running || reduce.matches) return;
-      var rects = measure();
-      if (!rects) return;
-      running = true; seed += 1;
-      var layer = document.createElement("span");
-      layer.className = "decode-layer";
-      layer.setAttribute("aria-hidden", "true");
-      var cells = [], letter = 0;
-      rects.forEach(function (r) {
-        if (!r || r.ch === " ") return;
-        var s = document.createElement("span");
-        s.className = "decode-cell";
-        s.style.left = r.x + "px"; s.style.top = r.y + "px";
-        s.style.width = r.w + "px"; s.style.height = r.h + "px"; s.style.lineHeight = r.h + "px";
-        s.textContent = r.ch;
-        var coded = /[A-Za-z0-9]/.test(r.ch);
-        var k = coded ? letter++ : -1;
-        cells.push({ el: s, ch: r.ch, coded: coded, k: k, glyph: "" });
-        layer.appendChild(s);
-      });
-      var lands = cells.map(function (c) {
-        if (!c.coded) return 0;
-        return HOLD + c.k * STAGGER + (hash(c.k, seed, 7) * 2 - 1) * JITTER;
-      });
-      title.appendChild(layer);
-      title.classList.add("is-decoding");
-      var start = performance.now();
-      var end = Math.max.apply(null, lands) + 40;
+  go(row) { this.push({ row }); }
+  mark(number, label) { this.push({ row: SESSION }, { mark: number, label }); }
+  stop(note = "dropped") { this.push({ stop: note }); }
+  finish(waiting) { this.push({ row: YOU }, { end: true, waiting }); }
 
-      function frame(now) {
-        var t = now - start, tick = Math.floor((t * RATE) / 1000);
-        for (var i = 0; i < cells.length; i++) {
-          var c = cells[i];
-          if (!c.coded) continue;
-          if (t >= lands[i]) {
-            if (c.glyph !== null) { c.el.textContent = c.ch; c.el.classList.remove("is-coded"); c.glyph = null; }
-          } else {
-            var g = GLYPHS[Math.floor(hash(c.k, tick, seed) * GLYPHS.length)];
-            if (g !== c.glyph) { c.el.textContent = g; c.el.classList.add("is-coded"); c.glyph = g; }
-          }
+  push(...steps) {
+    if (reduce.matches) {
+      const now = performance.now();
+      this.x += Math.min(((now - this.last) / 1000) * WAIT * this.scale, 400);
+      this.last = now;
+    }
+    this.queue.push(...steps);
+    if (reduce.matches) this.flush();
+  }
+
+  /** Works through queued steps for `budget` px of travel; returns the rest. */
+  advance(budget) {
+    while (true) {
+      if (!this.move) {
+        const step = this.queue[0];
+        if (!step) return budget;
+        if (step.row !== undefined) {
+          if (step.row === this.row) { this.queue.shift(); continue; }
+          this.move = { from: this.x, to: this.x + this.scale * (10 + 20 * Math.abs(step.row - this.row)), row: step.row };
+        } else if (step.mark !== undefined && this.x < this.lastMark + MARK_GAP) {
+          this.move = { from: this.x, to: this.lastMark + MARK_GAP, row: this.row, keep: true };
+        } else {
+          this.queue.shift();
+          this.place(step);
+          continue;
         }
-        if (t < end) { requestAnimationFrame(frame); return; }
-        title.classList.remove("is-decoding");
-        layer.remove();
-        running = false;
       }
-      requestAnimationFrame(frame);
+      const { to, row, keep } = this.move;
+      if (this.x + budget < to) { this.x += budget; return 0; }
+      budget -= to - this.x;
+      if (this.row !== row || keep) this.corner();
+      this.x = to; this.row = row; this.move = null;
+      this.d += `L${to.toFixed(1)} ${this.y(row)}`;
+      if (!keep) this.queue.shift();
     }
+  }
 
-    // Hover with a pointer, once per visit; keyboard focus entering the hero; a tap.
-    title.addEventListener("pointerenter", function (e) {
-      if (e.pointerType === "touch" || !armed) return;
-      armed = false; run();
+  corner() { this.d += `L${this.move.from.toFixed(1)} ${this.y(this.row)}`; }
+
+  place(step) {
+    const x = this.x, y = this.y(this.row);
+    if (step.mark !== undefined) {
+      const anchor = ANCHOR[step.label] ?? "middle";
+      const group = node("g", { class: "chart__mark", "data-event": step.mark });
+      group.append(
+        node("circle", { cx: x, cy: y, r: 12 }),
+        node("text", { class: "chart__number", x, y: y + 4.5, "text-anchor": "middle" }, step.mark),
+        node("text", { class: "chart__label", x: x + { start: 2, middle: 0, end: -2 }[anchor], y: y - 21, "text-anchor": anchor }, step.label),
+      );
+      group.addEventListener("click", () => this.onSelect(step.mark));
+      this.svg.append(group);
+      this.lastMark = x;
+      return;
+    }
+    this.active = false;
+    this.d += `L${x.toFixed(1)} ${y}`;
+    if (step.stop) {
+      this.svg.append(
+        node("path", { class: "chart__stop", d: `M${x} ${y - 13}V${y + 13}` }),
+        node("text", { class: "chart__note", x: x + 10, y: y - 10 }, step.stop),
+      );
+      this.x += 60;
+    } else if (step.waiting) {
+      this.lamp = node("circle", { class: "chart__lamp", cx: x, cy: y, r: 8 });
+      this.svg.append(this.lamp);
+    } else {
+      this.svg.append(node("circle", { class: "chart__end", cx: x, cy: y, r: 5 }));
+    }
+  }
+
+  draw() {
+    let d = this.d;
+    if (this.move) {
+      const { from, to, row } = this.move;
+      const part = (this.x - from) / (to - from);
+      const y = this.y(this.row) + (this.y(row) - this.y(this.row)) * part;
+      d += `L${from.toFixed(1)} ${this.y(this.row)}L${this.x.toFixed(1)} ${y.toFixed(1)}`;
+    } else {
+      d += `L${this.x.toFixed(1)} ${this.y(this.row)}`;
+    }
+    this.path.setAttribute("d", d);
+    const width = Math.max(this.scroller.clientWidth, this.x + 120);
+    this.svg.style.width = `${width}px`;
+    this.scroller.scrollLeft = Math.max(0, this.x - this.scroller.clientWidth * 0.72);
+  }
+
+  tick(now) {
+    // A frame's time can lie just before the call that asked for it.
+    const seconds = Math.min(Math.max((now - this.last) / 1000, 0), 1);
+    this.last = now;
+    const spare = this.advance(seconds * MOVE);
+    if (this.active) this.x += (spare / MOVE) * WAIT * this.scale;
+    this.draw();
+    if (this.active || this.queue.length) this.frame = requestAnimationFrame((t) => this.tick(t));
+    else this.frame = 0;
+  }
+
+  flush() {
+    if (!this.path) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.advance(Infinity);
+    this.draw();
+  }
+
+  /** Resolves when everything queued so far has been drawn. */
+  async settled() {
+    while (this.frame && this.queue.length) await sleep(30);
+  }
+
+  select(number) {
+    for (const mark of $$(".chart__mark", this.svg)) {
+      mark.classList.toggle("is-selected", mark.dataset.event === String(number));
+    }
+  }
+}
+
+/* ---- Reading events ------------------------------------------------------ */
+
+const ASK = "adk_request_confirmation";
+/** JSON on one line with spaces. Only the layout has line breaks; strings escape theirs. */
+const compact = (value) => JSON.stringify(value, null, 1)
+  .replace(/([{[])\n\s*/g, "$1")
+  .replace(/\n\s*([}\]])/g, "$1")
+  .replace(/\n\s*/g, " ");
+
+/** What an event is, in the page's words. */
+function describe(event) {
+  const part = event.content?.parts?.[0] ?? {};
+  const call = part.functionCall, response = part.functionResponse;
+  if (call?.name === ASK) {
+    const asked = call.args.originalFunctionCall;
+    return { kind: "asks you", label: "asks you", text: `May I run ${asked.name}(${compact(asked.args)})?` };
+  }
+  if (call) return { kind: "call", label: "call", text: `${call.name}(${compact(call.args)})` };
+  if (response?.name === ASK) {
+    const yes = response.response.confirmed === true;
+    return { kind: "answer", label: yes ? "approved" : "rejected", text: yes ? "Approved" : "Rejected" };
+  }
+  if (response) {
+    const held = event.actions?.requestedToolConfirmations && Object.keys(event.actions.requestedToolConfirmations).length;
+    return { kind: held ? "held" : "result", label: held ? "held" : "result", text: compact(response.response) };
+  }
+  const mine = event.author === "user";
+  return { kind: mine ? "message" : "reply", label: mine ? "message" : "reply", text: part.text ?? "" };
+}
+
+/* ---- The console: one session with the engine ---------------------------- */
+
+class Console {
+  constructor(root) {
+    this.root = root;
+    this.form = $("form", root);
+    this.input = $("input", this.form);
+    this.send = $("[data-send]", root);
+    this.drop = $("[data-drop]", root);
+    this.ask = $("[data-ask]", root);
+    this.now = $("[data-now]", root);
+    this.rows = $("[data-rows]", root);
+    this.count = $("[data-count]", root);
+    this.state = $("[data-state]", root);
+    this.detail = $("[data-detail]", root);
+    this.request = $("[data-request]", root);
+    this.chart = new Chart($(".chart", root), (n) => this.select(n));
+    this.events = [];
+    this.open = [];
+    this.running = false;
+
+    this.form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = this.input.value.trim();
+      if (!text) return;
+      this.input.value = "";
+      this.takeOver(text);
     });
-    title.addEventListener("pointerleave", function () { armed = true; });
-    title.addEventListener("pointerdown", function (e) { if (e.pointerType === "touch") run(); });
-    var hero = title.closest(".hero__text");
-    if (hero) {
-      hero.addEventListener("focusin", function (e) {
-        if (!hero.contains(e.relatedTarget)) run();
-      });
+    this.drop.addEventListener("click", () => this.dropTurn());
+    for (const button of $$("[data-say]", root)) {
+      button.addEventListener("click", () => this.takeOver(button.dataset.say));
     }
-  }
-
-  /* ------------------------------------------------------------------ */
-  /* The ledger                                                          */
-  /* ------------------------------------------------------------------ */
-
-  var CELL_W = 8, CELL_H = 16, LINES = 3;
-
-  function initLedger(fig) {
-    if (!fig) return;
-    var body = fig.querySelector(".ledger__body");
-    var canvas = fig.querySelector(".ledger__field");
-    var rows = Array.prototype.slice.call(fig.querySelectorAll(".ledger__row"));
-    var countEl = fig.querySelector("[data-ledger-count]");
-    var dropped = fig.querySelector("[data-ledger-dropped]");
-    var replayBtn = fig.querySelector("[data-ledger-replay]");
-    var dropBtn = fig.querySelector("[data-ledger-drop]");
-    var ctx = canvas.getContext("2d");
-    var dpr = 1, W = 0, H = 0, narrow = false, colors = {};
-    var lanes = rows.map(function (row) {
-      return { row: row, text: row.querySelector(".ledger__payload").textContent, p: 1, stored: true };
+    for (const button of $$("[data-answer]", root)) {
+      button.addEventListener("click", () => this.answer(button.dataset.answer === "yes"));
+    }
+    $("[data-reset]", root).addEventListener("click", () => this.reset());
+    this.rows.addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (button) this.select(Number(button.dataset.event));
     });
-    var current = -1, tl = null, played = false;
-
-    // The field is made of each event's real stored JSON.
-    var src = fig.querySelector('a[href$="turn.json"]');
-    if (src && window.fetch) {
-      fetch(src.getAttribute("href")).then(function (r) { return r.ok ? r.json() : null; }).then(function (events) {
-        if (!Array.isArray(events)) return;
-        events.forEach(function (e, i) {
-          if (!lanes[i]) return;
-          lanes[i].text = JSON.stringify({ id: e.id, author: e.author, content: e.content, actions: e.actions });
-        });
-        draw();
-      }).catch(function () {});
-    }
-
-    var font = "12.5px monospace";
-    function readColors() {
-      var cs = getComputedStyle(fig);
-      font = "12.5px " + (cs.getPropertyValue("--font-mono").trim() || "monospace");
-      ["--c-glyph-1", "--c-glyph-2", "--c-glyph-3", "--c-glyph-4"].forEach(function (v, i) {
-        colors["g" + (i + 1)] = cs.getPropertyValue(v).trim() || "gray";
-      });
-    }
-
-    function resize() {
-      var r = canvas.getBoundingClientRect();
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = Math.max(1, Math.round(r.width)); H = Math.max(1, Math.round(r.height));
-      canvas.width = W * dpr; canvas.height = H * dpr;
-      narrow = window.matchMedia("(max-width: 640px)").matches;
-      measureLanes();
-      draw();
-    }
-
-    // Lane positions are read from layout once per resize, never per frame.
-    var tops = [];
-    function measureLanes() {
-      var b = body.getBoundingClientRect();
-      tops = rows.map(function (row) {
-        var r = row.getBoundingClientRect();
-        return Math.round(r.top - b.top + r.height / 2 - (LINES * CELL_H) / 2);
-      });
-    }
-    function laneTop(i) {
-      if (narrow) return Math.round((H - LINES * CELL_H) / 2);
-      return tops[i] || 0;
-    }
-
-    function drawLane(i) {
-      var lane = lanes[i], cols = Math.floor((W - CELL_W) / CELL_W);
-      if (cols < 4) return;
-      var cap = cols * LINES, text = lane.text, n = Math.min(text.length, cap);
-      var shown = lane.stored ? n : Math.floor(lane.p * n);
-      var top = laneTop(i);
-      for (var j = 0; j < shown; j++) {
-        var line = Math.floor(j / cols), col = j % cols, behind = shown - j;
-        var ch = (j === cap - 1 && text.length > cap) ? "\u2026" : text[j];
-        if (ch === " ") continue;
-        ctx.fillStyle = lane.stored ? colors.g1 : behind <= 2 ? colors.g4 : behind <= 10 ? colors.g3 : colors.g2;
-        ctx.fillText(ch, CELL_W / 2 + col * CELL_W, top + line * CELL_H + CELL_H - 4);
-      }
-    }
-
-    function draw() {
-      if (!W) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      ctx.font = font;
-      ctx.textBaseline = "alphabetic";
-      if (narrow) {
-        // One band: the event in flight, or the last one stored.
-        var i = current >= 0 ? current : lanes.length - 1;
-        for (var k = lanes.length - 1; k >= 0; k--) { if (k === current || (current < 0 && lanes[k].stored)) { i = k; break; } }
-        drawLane(i);
-        return;
-      }
-      for (var l = 0; l < lanes.length; l++) {
-        if (lanes[l].stored || l === current) drawLane(l);
-      }
-    }
-
-    // Repaint one lane: its band is cleared and redrawn, the others stay.
-    function drawOne(i) {
-      if (!W || i < 0) return;
-      if (narrow) { draw(); return; }
-      var top = laneTop(i);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, top - 2, W, LINES * CELL_H + 4);
-      ctx.font = font;
-      ctx.textBaseline = "alphabetic";
-      drawLane(i);
-    }
-
-    function storedCount() { return lanes.filter(function (l) { return l.stored; }).length; }
-
-    var nounEl = fig.querySelector("[data-ledger-noun]");
-    function setCount() {
-      var n = storedCount();
-      countEl.textContent = String(n);
-      if (nounEl) nounEl.textContent = n === 1 ? "event" : "events";
-    }
-
-    function reset() {
-      lanes.forEach(function (l) { l.stored = false; l.p = 0; });
-      rows.forEach(function (r) { r.hidden = false; r.classList.remove("is-stored"); window.gsap.set(r, { clearProps: "opacity,clipPath" }); });
-      dropped.hidden = true;
-      current = -1; setCount(); measureLanes(); draw();
-    }
-
-    function build() {
-      tl = window.gsap.timeline({ paused: true, onComplete: function () { current = -1; dropBtn.disabled = true; draw(); } });
-      lanes.forEach(function (lane, i) {
-        tl.call(function () { current = i; }, null, i === 0 ? 0 : ">+0.12");
-        tl.to(lane, { p: 1, duration: i === 0 ? 0.5 : 0.72, ease: "power1.inOut", onUpdate: function () { drawOne(i); } });
-        tl.call(function () {
-          lane.stored = true; lane.row.classList.add("is-stored"); setCount(); drawOne(i);
-        });
-        tl.fromTo(lane.row, { opacity: 0, clipPath: "inset(0 100% 0 0)" }, { opacity: 1, clipPath: "inset(0 0% 0 0)", duration: 0.3, ease: "power3.out" }, "<");
-      });
-    }
-
-    function play() {
-      if (!tl) build();
-      reset();
-      fig.classList.add("is-live");
-      dropBtn.disabled = false;
-      tl.restart();
-      played = true;
-    }
-
-    function drop() {
-      if (!tl || !tl.isActive()) return;
-      tl.pause();
-      // Stored rows finish appearing; events that were never produced leave no row.
-      rows.forEach(function (r, i) {
-        if (lanes[i].stored) window.gsap.set(r, { opacity: 1, clipPath: "none" });
-        else r.hidden = true;
-      });
-      var k = storedCount();
-      var inFlight = lanes[current];
-      if (inFlight && !inFlight.stored) { inFlight.p = 0; }
-      current = -1;
-      dropBtn.disabled = true;
-      var last = k ? rows[k - 1].querySelector(".ledger__id").textContent : "";
-      dropped.textContent = k === 0
-        ? "Stream dropped before the first poll: nothing ran and nothing was stored."
-        : "Stream dropped after " + last + ". The turn is cancelled; " + (k === 1 ? "the stored event stays" : "the " + k + " stored events stay") + " in the session.";
-      dropped.hidden = false;
-      draw();
-    }
-
-    readColors();
-    resize();
-    if ("ResizeObserver" in window) new ResizeObserver(resize).observe(body);
-    else window.addEventListener("resize", resize);
-    new MutationObserver(function () { readColors(); draw(); }).observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
-
-    function setStatic() {
-      fig.classList.add("is-static");
-      fig.classList.remove("is-live");
-      if (tl) tl.pause(0);
-      lanes.forEach(function (l) { l.stored = true; l.p = 1; });
-      rows.forEach(function (r) { r.hidden = false; r.classList.add("is-stored"); if (hasGsap) window.gsap.set(r, { clearProps: "opacity,clipPath" }); });
-      dropped.hidden = true; current = -1; setCount(); draw();
-    }
-
-    if (!hasGsap || reduce.matches) { setStatic(); }
-    else {
-      replayBtn.addEventListener("click", play);
-      dropBtn.addEventListener("click", drop);
-      // Play once, the first time most of the ledger is on screen.
-      if ("IntersectionObserver" in window) {
-        fig.classList.add("is-live");
-        var io = new IntersectionObserver(function (entries) {
-          if (entries.some(function (e) { return e.isIntersecting; }) && !played) {
-            io.disconnect();
-            // Start when the browser is idle, so page start-up work goes first.
-            if ("requestIdleCallback" in window) window.requestIdleCallback(function () { if (!played) play(); }, { timeout: 900 });
-            else setTimeout(function () { if (!played) play(); }, 200);
-          }
-        }, { threshold: 0.4 });
-        io.observe(fig);
-      } else { play(); }
-    }
-    reduce.addEventListener && reduce.addEventListener("change", function () { if (reduce.matches) setStatic(); });
+    this.tabs($$("[role=tab]", root));
   }
 
-  /* ------------------------------------------------------------------ */
-  /* The turn diagram: edges draw once, in the order a turn uses them    */
-  /* ------------------------------------------------------------------ */
-
-  function initDiagram(fig) {
-    if (!fig || !hasGsap || reduce.matches || !("IntersectionObserver" in window)) return;
-    var svg = Array.prototype.slice.call(fig.querySelectorAll("svg")).filter(function (s) { return s.getBoundingClientRect().width > 0; })[0];
-    if (!svg) return;
-    var gsap = window.gsap;
-    var edges = Array.prototype.slice.call(svg.querySelectorAll("[data-step]"));
-    var heads = svg.querySelectorAll(".d-head");
-    edges.forEach(function (p) { var len = p.getTotalLength(); gsap.set(p, { strokeDasharray: len, strokeDashoffset: len }); });
-    gsap.set(heads, { opacity: 0 });
-    // Once, when a quarter of the diagram is on screen: no scroll listener.
-    var io = new IntersectionObserver(function (entries) {
-      if (!entries.some(function (e) { return e.isIntersecting; })) return;
-      io.disconnect();
-      var t = gsap.timeline({ onComplete: function () { gsap.set(edges, { clearProps: "strokeDasharray,strokeDashoffset" }); } });
-      edges.forEach(function (p) {
-        t.to(p, { strokeDashoffset: 0, duration: 0.42, ease: "power2.out" }, (+p.dataset.step - 1) * 0.16);
+  tabs(all) {
+    const show = (tab) => {
+      for (const other of all) {
+        const on = other === tab;
+        other.setAttribute("aria-selected", on);
+        other.tabIndex = on ? 0 : -1;
+        document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+      }
+    };
+    all.forEach((tab, i) => {
+      tab.addEventListener("click", () => show(tab));
+      tab.addEventListener("keydown", (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        const next = all[(i + step + all.length) % all.length];
+        show(next);
+        next.focus();
       });
-      t.to(heads, { opacity: 1, duration: 0.2, ease: "power1.out" }, ">-0.1");
-    }, { threshold: 0.25 });
-    io.observe(fig);
+    });
+    this.showTab = (name) => show(all.find((tab) => tab.dataset.tab === name));
   }
 
-  /* ------------------------------------------------------------------ */
-  /* The install command builder and the copy keys                       */
-  /* ------------------------------------------------------------------ */
+  async load() {
+    const engine = await import(new URL(`engine/engine.js${build}`, import.meta.url));
+    await engine.default({ module_or_path: new URL(`engine/engine_bg.wasm${build}`, import.meta.url) });
+    this.Playground = engine.Playground;
+    this.engine = new this.Playground();
+    this.fresh = true;
+    this.update();
+  }
 
-  var BASE = "cargo add adkit --git https://github.com/obstinix/adk-rust";
+  /** A new session, once whatever is running has been cancelled. */
+  async reset() {
+    this.dropped = true;
+    this.engine.drop_turn();
+    while (this.running) await sleep(20);
+    this.engine = new this.Playground();
+    this.fresh = false;
+    this.chart.clear();
+    this.now.textContent = "A new session. Send a message.";
+    this.now.removeAttribute("data-from");
+    this.request.textContent = "Nothing yet.";
+    await this.refresh();
+    this.update();
+  }
 
-  function rustMax(a, b) {
-    var x = a.split(".").map(Number), y = b.split(".").map(Number);
-    for (var i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? a : b; }
+  /** The page's own opening turn gives way to the visitor. */
+  async takeOver(text) {
+    if (this.opening && this.running) await this.reset();
+    this.opening = false;
+    return this.say(text);
+  }
+
+  say(text) {
+    return this.turn(() => this.engine.say(text), MODEL, false);
+  }
+
+  answer(yes) {
+    const [request] = this.open;
+    if (request) return this.turn(() => this.engine.answer(request.id, yes), yes ? TOOL : SESSION, true);
+  }
+
+  async dropTurn() {
+    this.dropped = true;
+    this.engine.drop_turn();
+  }
+
+  async turn(start, next, linked) {
+    if (this.running || !this.engine) return;
+    if (this.fresh) { this.fresh = false; this.chart.clear(); }
+    this.running = true;
+    this.dropped = false;
+    this.update();
+    try {
+      await start();
+      this.chart.begin(linked);
+      const known = this.events.length;
+      let pending = this.engine.next();
+      await sleep(0);
+      await this.refresh();
+      // The runner stores the user's message before the agent runs.
+      if (this.events.length > known) this.show(this.events.length);
+      this.chart.go(next);
+      this.report(next === TOOL ? "Running the tool" : "Waiting for the model");
+      let words = "";
+      for (let raw = await pending; raw !== undefined; raw = await this.engine.next()) {
+        const event = JSON.parse(raw);
+        if (event.partial) {
+          words += describe(event).text;
+          this.report(words, "shop");
+          continue;
+        }
+        await this.refresh();
+        this.show(this.events.findIndex((e) => e.id === event.id) + 1);
+        const { kind, text } = describe(event);
+        if (kind === "call") {
+          // A call that needs approval is followed at once by the question.
+          this.after = setTimeout(() => { this.chart.go(TOOL); this.report(`Running ${text}`); }, 40);
+        } else if (kind === "result") {
+          this.chart.go(MODEL);
+          this.report("Waiting for the model");
+        } else if (kind === "reply") {
+          this.report(text, "shop");
+        }
+      }
+      clearTimeout(this.after);
+      await this.refresh();
+      if (this.dropped) {
+        this.chart.stop();
+        this.report("Dropped. The turn is cancelled, and what was stored stays.");
+      } else {
+        this.chart.finish(this.open.length > 0);
+        if (this.open.length) this.report(describe(this.events.find((e) => describe(e).kind === "asks you" && e.content.parts[0].functionCall.id === this.open[0].id)).text, "shop");
+      }
+      this.request.textContent = JSON.stringify(JSON.parse(this.engine.last_request()), null, 2);
+      await this.chart.settled();
+    } catch (error) {
+      console.error(error);
+      if (this.chart.active) this.chart.stop("stopped");
+      this.report(`The engine stopped: ${error.message ?? error}`);
+    } finally {
+      clearTimeout(this.after);
+      this.running = false;
+      this.update();
+    }
+  }
+
+  report(text, from) {
+    this.now.textContent = text;
+    this.now.toggleAttribute("data-from", Boolean(from));
+  }
+
+  show(number) {
+    const event = this.events[number - 1];
+    if (!event) return;
+    clearTimeout(this.after);
+    this.chart.mark(number, describe(event).label);
+    this.select(number);
+  }
+
+  async refresh() {
+    const { session, open } = JSON.parse(await this.engine.session());
+    this.events = session?.events ?? [];
+    this.open = open;
+    this.count.textContent = this.events.length;
+    this.rows.replaceChildren(...this.events.map((event, i) => {
+      const { kind, text } = describe(event);
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.event = i + 1;
+      for (const [name, value] of [["n", i + 1], ["who", event.author], ["kind", kind], ["text", text]]) {
+        const cell = document.createElement("span");
+        cell.className = `register__${name}`;
+        cell.textContent = value;
+        button.append(cell);
+      }
+      const changes = Object.entries(event.actions?.stateDelta ?? {});
+      if (changes.length) {
+        const cell = document.createElement("span");
+        cell.className = "register__state";
+        cell.textContent = changes.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ");
+        button.append(cell);
+      }
+      row.append(button);
+      return row;
+    }));
+    this.state.textContent = JSON.stringify(session?.state ?? {}, null, 2);
+    if (!this.events.length) this.detail.textContent = "Nothing stored yet.";
+    this.highlight();
+  }
+
+  select(number) {
+    const event = this.events[number - 1];
+    if (!event) return;
+    this.selected = number;
+    this.detail.textContent = JSON.stringify(event, null, 2);
+    this.highlight();
+  }
+
+  highlight() {
+    for (const button of $$("button", this.rows)) {
+      button.setAttribute("aria-pressed", button.dataset.event === String(this.selected));
+    }
+    const list = this.rows;
+    if (this.running) list.scrollTop = list.scrollHeight;
+    this.chart.select(this.selected);
+  }
+
+  update() {
+    const waiting = !this.running && this.open.length > 0;
+    this.root.classList.toggle("is-running", this.running);
+    const busy = this.running && !this.opening;
+    this.send.disabled = busy || !this.engine;
+    this.drop.disabled = !this.running;
+    this.ask.hidden = !waiting;
+    for (const button of $$("[data-say], [data-reset]", this.root)) button.disabled = busy || !this.engine;
+    for (const button of $$("[data-run]")) button.disabled = !this.engine;
+  }
+
+  /** The three cases further down the page, played on the chart. */
+  async play(name) {
+    const run = this.latest = Symbol(name);
+    this.opening = false;
+    this.root.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
+    $(".chart__scroll", this.root).focus({ preventScroll: true });
+    await this.reset();
+    await sleep(reduce.matches ? 0 : 700);
+    if (run !== this.latest) return;
+    if (name === "ask") return this.say("Refund 120 euros for A-1042");
+    const turn = this.say("Where is A-1042?");
+    while (this.running && this.events.length < 2) await sleep(20);
+    await sleep(800);
+    if (this.running && run === this.latest) this.dropTurn();
+    await turn;
+    await sleep(1200);
+    // The visitor may have taken over in the meantime.
+    if (run === this.latest && !this.running && this.events.length === 2) {
+      this.showTab("request");
+      await this.say("Are you still there?");
+    }
+  }
+}
+
+/* ---- The headline: letters arrive from cipher on hover, focus or tap ----- */
+
+const GLYPHS = "0101/%#&<>{}=::..__";
+
+function initHeadline(title) {
+  let running = false, armed = true;
+
+  const run = () => {
+    if (running || reduce.matches) return;
+    running = true;
+    // Each letter is measured where the browser put it, and a layer of cells
+    // is laid over the text, so the heading itself never changes size.
+    const text = title.firstChild, base = title.getBoundingClientRect();
+    const range = document.createRange();
+    const layer = document.createElement("span");
+    layer.className = "decode-layer";
+    layer.setAttribute("aria-hidden", "true");
+    const cells = [];
+    for (let i = 0; i < text.length; i++) {
+      const letter = text.data[i];
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const box = range.getClientRects()[0];
+      if (!box || !letter.trim()) continue;
+      const el = document.createElement("span");
+      el.className = "decode-cell";
+      el.style.cssText = `left:${box.left - base.left}px;top:${box.top - base.top}px;width:${box.width}px;height:${box.height}px;line-height:${box.height}px`;
+      el.textContent = letter;
+      layer.append(el);
+      cells.push({ el, letter, lands: 90 + cells.length * 22 + Math.random() * 24 });
+    }
+    title.append(layer);
+    title.classList.add("is-decoding");
+    const start = performance.now();
+    let beat = -1;
+    const frame = (now) => {
+      const t = now - start, tick = Math.floor(t / 50);
+      for (const cell of cells) {
+        const coded = t < cell.lands;
+        if (coded && tick !== beat) cell.el.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+        if (!coded) cell.el.textContent = cell.letter;
+        cell.el.classList.toggle("is-coded", coded);
+      }
+      beat = tick;
+      if (cells.some((cell) => t < cell.lands)) return requestAnimationFrame(frame);
+      title.classList.remove("is-decoding");
+      layer.remove();
+      running = false;
+    };
+    requestAnimationFrame(frame);
+  };
+
+  title.addEventListener("pointerenter", (e) => {
+    if (e.pointerType === "touch" || !armed) return;
+    armed = false;
+    run();
+  });
+  title.addEventListener("pointerleave", () => { armed = true; });
+  title.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") run(); });
+  const head = title.closest(".hero__head");
+  head.addEventListener("focusin", (e) => { if (!head.contains(e.relatedTarget)) run(); });
+}
+
+/* ---- The agent's code: a note points at its lines ------------------------ */
+
+function initNotes(root) {
+  const lines = $$("pre code > span[id]", root);
+  for (const note of $$("[data-lines]", root)) {
+    const [from, to] = note.dataset.lines.split("-").map(Number);
+    const mark = (on) => lines.slice(from - 1, to).forEach((line) => line.classList.toggle("is-noted", on));
+    note.addEventListener("pointerenter", () => mark(true));
+    note.addEventListener("pointerleave", () => mark(false));
+    note.addEventListener("focusin", () => mark(true));
+    note.addEventListener("focusout", () => mark(false));
+  }
+}
+
+/* ---- The feature picker -------------------------------------------------- */
+
+function initFeatures(form) {
+  const out = $("#feature-command"), rust = $("[data-rust]", form);
+  const newer = (a, b) => {
+    const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+    for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0) ? a : b;
     return a;
-  }
+  };
+  const update = () => {
+    const on = $$("input:checked", form);
+    const names = on.map((box) => box.name).filter((name) => name !== "gemini");
+    out.textContent = "cargo add adkit --git https://github.com/obstinix/adk-rust"
+      + (form.elements.gemini.checked ? "" : " --no-default-features")
+      + (names.length ? ` --features ${names.join(",")}` : "");
+    rust.textContent = on.map((box) => box.dataset.needs).reduce(newer, "1.85");
+  };
+  form.addEventListener("change", update);
+  form.addEventListener("submit", (e) => e.preventDefault());
+  update();
+}
 
-  function initFeatures(form) {
-    if (!form) return;
-    var out = form.querySelector("#feature-command"), rust = form.querySelector("[data-rust-out]");
-    var boxes = Array.prototype.slice.call(form.querySelectorAll("input[data-feature]:not(:disabled)"));
-    function update() {
-      var features = [], noDefault = false, need = "1.85";
-      boxes.forEach(function (b) {
-        if (b.hasAttribute("data-default")) { if (!b.checked) noDefault = true; }
-        else if (b.checked) features.push(b.dataset.feature);
-        if (b.checked) need = rustMax(need, b.dataset.rust);
-      });
-      out.textContent = BASE + (noDefault ? " --no-default-features" : "") + (features.length ? " --features " + features.join(",") : "");
-      rust.textContent = need;
-    }
-    form.addEventListener("change", update);
-    form.addEventListener("submit", function (e) { e.preventDefault(); });
-    update();
-  }
-
-  function initCopy() {
-    Array.prototype.forEach.call(document.querySelectorAll(".home [data-copy]"), function (btn) {
-      var timer = null;
-      btn.addEventListener("click", function () {
-        var target = document.getElementById(btn.getAttribute("data-copy"));
-        if (!target || !navigator.clipboard) return;
-        navigator.clipboard.writeText(target.textContent.trim()).then(function () {
-          btn.textContent = "Copied";
-          clearTimeout(timer);
-          timer = setTimeout(function () { btn.textContent = "Copy"; }, 1600);
-        }).catch(function () {});
-      });
+function initCopy() {
+  for (const button of $$(".home [data-copy]")) {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($(`#${button.dataset.copy}`).textContent.trim());
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select it to copy";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 1800);
     });
   }
+}
 
-  function init() {
-    initDecode(document.querySelector(".home .hero__title"));
-    initLedger(document.querySelector(".home [data-ledger]"));
-    initDiagram(document.querySelector(".home .diagram"));
-    initFeatures(document.querySelector(".home [data-features]"));
-    initCopy();
-  }
+initHeadline($(".hero__title"));
+initNotes($(".agent"));
+initFeatures($(".features"));
+initCopy();
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
-})();
+const board = new Console($(".console"));
+for (const button of $$("[data-run]")) button.addEventListener("click", () => board.play(button.dataset.run));
+
+/* The text and its fonts come first; the engine can wait for a quiet moment. */
+const quiet = () => new Promise((ready) => {
+  const idle = () => (window.requestIdleCallback ?? setTimeout)(ready);
+  if (document.readyState === "complete") idle();
+  else addEventListener("load", idle, { once: true });
+});
+
+quiet().then(() => board.load()).then(async () => {
+  // The first turn replaces the drawn one, unless the visitor was quicker.
+  await sleep(400);
+  if (board.running || !board.fresh) return;
+  board.opening = true;
+  await board.say("Where is A-1042?");
+  board.opening = false;
+}).catch((error) => {
+  console.error(error);
+  board.report("The engine did not load, so this is a drawn turn. The quickstart runs the same thing on your machine.");
+});

@@ -56,11 +56,15 @@ markers, and pages include them with `--8<-- "tests/snippets/file.rs:name"`.
 change that breaks an example fails CI. Document only what is implemented,
 and say plainly what is not.
 
-The landing page's event ledger shows a real turn: `docs/assets/landing/turn.json`
-holds the events `tests/snippets/landing.rs` records, and the test fails if the
-file or the rows quoted in `docs/index.md` drift from what adkit stores. After an
-intended change, regenerate the file with
-`ADKIT_BLESS=1 cargo test --all-features --test doc_snippets landing`.
+The home page runs adkit itself: `playground/` is a small crate, not published,
+that compiles the runner and a scripted model to WebAssembly. Build it before
+`mkdocs serve` to see the page work locally:
+
+```console
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+sh playground/build.sh
+```
 
 ## License
 

@@ -157,6 +157,25 @@ jobs:
             echo "::endgroup::"
           done
 
+  # The core in a browser: the playground of the documentation's home page,
+  # tested natively and built for WebAssembly.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: playground
+      - working-directory: playground
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+
   # Breaking API changes compared with the latest release on crates.io.
   # Skipped until the first release is published.
   semver:

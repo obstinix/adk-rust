@@ -1,24 +1,24 @@
-{#- The landing page: Material's header, tabs, search and theme toggle stay;
-    the sidebars go, and the content runs full width in its own sections. -#}
+{#- The home page: the site's header, search and theme toggle, and sections
+    that run the full width. -#}
 {% extends "main.html" %}
 
 {% block extrahead %}
   {{ super() }}
   <link rel="preload" href="{{ 'assets/fonts/familjen-grotesk-latin.woff2' | url }}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{{ 'assets/fonts/ibm-plex-sans-latin.woff2' | url }}" as="font" type="font/woff2" crossorigin>
-  <meta property="og:title" content="adkit, the Agent Development Kit for Rust">
+  <meta property="og:title" content="{{ page.meta.title }}">
   <meta property="og:description" content="{{ page.meta.description }}">
   <meta property="og:type" content="website">
   <meta property="og:url" content="{{ config.site_url }}">
-  {#- after extra_css, so the landing rules win over the docs theme -#}
+  {#- after extra_css, so these rules win over the docs theme -#}
   <link rel="stylesheet" href="{{ 'assets/home.css' | url }}">
 {% endblock %}
 
 {#- Material adds a skip link only from a Markdown table of contents; this page
-    is HTML, so it gets its own, first in the tab order. -#}
+    is HTML, so it gets its own, first in the tab order. The page itself says
+    who makes adkit, so the site's announcement stays off here. -#}
 {% block announce %}
   <a href="#hero-title" class="md-skip">{{ lang.t("action.skip") }}</a>
-  {{ super() }}
 {% endblock %}
 
 {% block container %}
@@ -31,6 +31,7 @@
 
 {% block scripts %}
   {{ super() }}
-  <script src="{{ 'assets/vendor/gsap.min.js' | url }}" defer></script>
-  <script src="{{ 'assets/home.js' | url }}" defer></script>
+  {#- The script passes the query on to the engine's files, so a cached page
+      never mixes two builds. -#}
+  <script type="module" src="{{ 'assets/home.js' | url }}?v={{ build_date_utc.strftime('%Y%m%d%H%M%S') }}"></script>
 {% endblock %}

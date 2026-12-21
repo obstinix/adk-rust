@@ -1,97 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 370" width="880" height="370" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 12 856 376" width="856" height="376" role="img" aria-labelledby="title desc">
   <title id="title">adkit architecture</title>
   <desc id="desc">Your application sends a user message to the Runner. The Runner runs the agent, which calls models and tools and yields events. The Runner stores each event and its state changes in the session service before the agent continues, and streams the events back to the application. Plugins hook into every step.</desc>
   <style>
-    .box { fill: #ffffff; stroke: #8c959f; stroke-width: 1.2; }
-    .core { fill: #f6f8fa; stroke: #1f2328; stroke-width: 1.6; }
-    .title { font: 600 15px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #1f2328; }
-    .sub { font: 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #57606a; }
-    .label { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #57606a; }
-    .line { stroke: #57606a; stroke-width: 1.4; fill: none; }
-    .dash { stroke: #8c959f; stroke-width: 1.2; fill: none; stroke-dasharray: 4 4; }
-    .accent { stroke: #b35900; }
-    .accent-text { fill: #b35900; }
-    .head { fill: #57606a; }
-    .head-accent { fill: #b35900; }
-    @media (prefers-color-scheme: dark) {
-      .box { fill: #0d1117; stroke: #6e7681; }
-      .core { fill: #161b22; stroke: #e6edf3; }
-      .title { fill: #e6edf3; }
-      .sub, .label { fill: #9198a1; }
-      .line { stroke: #9198a1; }
-      .head { fill: #9198a1; }
-      .dash { stroke: #6e7681; }
-      .accent { stroke: #f0883e; }
-      .accent-text { fill: #f0883e; }
-      .head-accent { fill: #f0883e; }
-    }
+    .field { fill: #103fbb; }
+    .box { fill: #0a2f98; }
+    .core { fill: #fff; }
+    text { font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; fill: #fff; text-anchor: middle; }
+    .title { font-size: 17px; font-weight: 600; }
+    .sub { font-size: 14px; }
+    .on-core { fill: #103fbb; }
+    .start { text-anchor: start; }
+    .line { stroke: #fff; stroke-width: 1.5; fill: none; }
+    .main { stroke: #fff; stroke-width: 4; fill: none; }
+    .dash { stroke: #fff; stroke-width: 1.5; fill: none; stroke-dasharray: 2 5; }
+    .head { fill: #fff; }
   </style>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto">
       <path d="M0,0 L10,5 L0,10 z" class="head"/>
     </marker>
-    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" class="head-accent"/>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="6" refY="5" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
     </marker>
   </defs>
 
+  <rect class="field" width="880" height="400"/>
+
   <!-- Application -->
-  <rect class="box" x="16" y="150" width="150" height="72" rx="8"/>
-  <text class="title" x="91" y="182" text-anchor="middle">Your application</text>
-  <text class="sub" x="91" y="202" text-anchor="middle">CLI, server, A2A</text>
+  <rect class="box" x="28" y="158" width="152" height="76" rx="3"/>
+  <text class="title" x="104" y="191">Your application</text>
+  <text class="sub" x="104" y="213">CLI, server, A2A</text>
 
   <!-- Plugins -->
-  <rect class="box" x="246" y="24" width="168" height="56" rx="8"/>
-  <text class="title" x="330" y="49" text-anchor="middle">Plugins</text>
-  <text class="sub" x="330" y="67" text-anchor="middle">hooks on every step</text>
-  <path class="dash" d="M330,80 V146"/>
+  <rect class="box" x="258" y="28" width="168" height="62" rx="3"/>
+  <text class="title" x="342" y="55">Plugins</text>
+  <text class="sub" x="342" y="75">hooks on every step</text>
+  <path class="dash" d="M342,92 V156"/>
 
   <!-- Runner -->
-  <rect class="core" x="246" y="150" width="168" height="72" rx="8"/>
-  <text class="title" x="330" y="182" text-anchor="middle">Runner</text>
-  <text class="sub" x="330" y="202" text-anchor="middle">one turn per message</text>
+  <rect class="core" x="258" y="158" width="168" height="76" rx="3"/>
+  <text class="title on-core" x="342" y="191">Runner</text>
+  <text class="sub on-core" x="342" y="213">one turn per message</text>
 
   <!-- Session service -->
-  <rect class="box" x="246" y="290" width="168" height="64" rx="8"/>
-  <text class="title" x="330" y="318" text-anchor="middle">SessionService</text>
-  <text class="sub" x="330" y="337" text-anchor="middle">memory · SQLite · Postgres</text>
+  <rect class="box" x="258" y="308" width="168" height="64" rx="3"/>
+  <text class="title" x="342" y="335">SessionService</text>
+  <text class="sub" x="342" y="356">memory, SQLite, Postgres</text>
 
   <!-- Agent -->
-  <rect class="core" x="494" y="118" width="196" height="136" rx="8"/>
-  <text class="title" x="592" y="150" text-anchor="middle">Agent</text>
-  <text class="sub" x="592" y="176" text-anchor="middle">LlmAgent</text>
-  <text class="sub" x="592" y="195" text-anchor="middle">Sequential · Parallel · Loop</text>
-  <text class="sub" x="592" y="214" text-anchor="middle">graph Workflow</text>
-  <text class="sub" x="592" y="233" text-anchor="middle">RemoteA2aAgent</text>
+  <rect class="box" x="506" y="126" width="172" height="140" rx="3"/>
+  <text class="title" x="592" y="156">Agent</text>
+  <text class="sub" x="592" y="180">LlmAgent</text>
+  <text class="sub" x="592" y="201">sequential, parallel, loop</text>
+  <text class="sub" x="592" y="222">graph Workflow</text>
+  <text class="sub" x="592" y="243">RemoteA2aAgent</text>
 
   <!-- Model -->
-  <rect class="box" x="714" y="70" width="158" height="64" rx="8"/>
-  <text class="title" x="793" y="98" text-anchor="middle">Model</text>
-  <text class="sub" x="793" y="117" text-anchor="middle">Gemini · OpenAI · Claude</text>
+  <rect class="box" x="694" y="28" width="162" height="64" rx="3"/>
+  <text class="title" x="775" y="55">Model</text>
+  <text class="sub" x="775" y="76">Gemini, OpenAI, Claude</text>
 
   <!-- Tools -->
-  <rect class="box" x="714" y="238" width="158" height="64" rx="8"/>
-  <text class="title" x="793" y="266" text-anchor="middle">Tools</text>
-  <text class="sub" x="793" y="285" text-anchor="middle">functions · MCP · agents</text>
+  <rect class="box" x="694" y="308" width="162" height="64" rx="3"/>
+  <text class="title" x="775" y="335">Tools</text>
+  <text class="sub" x="775" y="356">functions, MCP, agents</text>
 
-  <!-- App <-> Runner -->
-  <path class="line" d="M166,172 H242" marker-end="url(#arrow)"/>
-  <text class="label" x="204" y="164" text-anchor="middle">message</text>
-  <path class="line" d="M246,204 H170" marker-end="url(#arrow)"/>
-  <text class="label" x="204" y="222" text-anchor="middle">events</text>
+  <!-- Application and Runner -->
+  <path class="line" d="M184,182 H254" marker-end="url(#arrow)"/>
+  <text class="sub" x="219" y="173">message</text>
+  <path class="line" d="M254,212 H184" marker-end="url(#arrow)"/>
+  <text class="sub" x="219" y="231">events</text>
 
-  <!-- Runner <-> Agent -->
-  <path class="line" d="M414,172 H490" marker-end="url(#arrow)"/>
-  <text class="label" x="452" y="164" text-anchor="middle">run(ctx)</text>
-  <path class="line" d="M494,204 H418" marker-end="url(#arrow)"/>
-  <text class="label" x="452" y="222" text-anchor="middle">events</text>
+  <!-- Runner and Agent -->
+  <path class="line" d="M430,182 H502" marker-end="url(#arrow)"/>
+  <text class="sub" x="466" y="173">run</text>
+  <path class="line" d="M502,212 H430" marker-end="url(#arrow)"/>
+  <text class="sub" x="466" y="231">events</text>
 
-  <!-- Runner -> Session: the ordering guarantee -->
-  <path class="line accent" d="M330,222 V286" marker-end="url(#arrow-accent)"/>
-  <text class="label accent-text" x="342" y="252">store event,</text>
-  <text class="label accent-text" x="342" y="268">apply state delta</text>
+  <!-- The ordering guarantee: store first, then continue -->
+  <path class="main" d="M342,236 V296" marker-end="url(#arrow-main)"/>
+  <text class="sub start" x="358" y="268">stored before the</text>
+  <text class="sub start" x="358" y="286">agent continues</text>
 
-  <!-- Agent <-> Model, Tools -->
-  <path class="line" d="M690,150 L710,124" marker-end="url(#arrow)"/>
-  <path class="line" d="M690,222 L710,248" marker-end="url(#arrow)"/>
+  <!-- Agent, Model and Tools -->
+  <path class="line" d="M642,124 L690,74" marker-end="url(#arrow)"/>
+  <path class="line" d="M642,268 L690,318" marker-end="url(#arrow)"/>
 </svg>
