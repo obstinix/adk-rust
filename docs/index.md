@@ -171,11 +171,11 @@ hide:
 <section class="closing clear" aria-labelledby="start" data-pose="closing">
 <div class="wrap closing__grid">
 <h2 id="start" data-decrypt>Build one with a real model</h2>
-<p>The quickstart builds an agent with a tool, runs it on Gemini, and tests it without an API key.</p>
+<p>The quickstart builds an agent with a tool, runs it on Gemini with your API key, and tests it with a scripted model that needs none.</p>
 <div class="closing__keys">
 <a class="key key--primary" href="get-started/quickstart/">Get started</a>
 <a class="key" href="reference/examples/">Examples</a>
-<a class="key" href="api/adkit/">API reference</a>
+<a class="key" href="reference/api/">API reference</a>
 </div>
 </div>
 </section>

@@ -12,10 +12,6 @@ site_url: https://obstinix.github.io/adk-rust/
 repo_url: https://github.com/obstinix/adk-rust
 repo_name: obstinix/adk-rust
 edit_uri: edit/main/docs/
-copyright: >-
-  adkit is licensed under Apache-2.0. It is independent of Google, which does
-  not develop, maintain or endorse it. The Rust logo is © the Rust Foundation,
-  <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, adapted.
 
 docs_dir: docs
 exclude_docs: |
@@ -25,6 +21,7 @@ exclude_docs: |
 
 hooks:
   - docs/link_api.py
+  - docs/check_links.py
 site_dir: _site
 
 theme:
@@ -94,11 +91,10 @@ markdown_extensions:
       alternate_style: true
 
 extra:
-  version_label: "0.2"
-  api: https://obstinix.github.io/adk-rust/api/adkit/
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/obstinix/adk-rust
+      name: adk-rust on GitHub
 
 validation:
   nav:
@@ -145,6 +141,12 @@ nav:
           - Anthropic Claude: models/claude.md
           - Custom models: models/custom.md
   - Run:
+      - Runtime:
+          - runtime/index.md
+          - Streaming and cancellation: runtime/streaming.md
+          - Plugins: runtime/plugins.md
+          - Observability: runtime/observability.md
+          - Deployment: runtime/deployment.md
       - Sessions and state:
           - sessions/index.md
           - Events and messages: sessions/events.md
@@ -153,12 +155,6 @@ nav:
           - Artifacts: sessions/artifacts.md
           - Memory: sessions/memory.md
           - Compaction: sessions/compaction.md
-      - Runtime:
-          - runtime/index.md
-          - Streaming and cancellation: runtime/streaming.md
-          - Plugins: runtime/plugins.md
-          - Observability: runtime/observability.md
-          - Deployment: runtime/deployment.md
       - Integrations:
           - integrations/index.md
           - A2A: integrations/a2a.md
