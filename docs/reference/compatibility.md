@@ -135,7 +135,8 @@ ADK does not specify.
   streaming; code executors; ADK's Google-service tools.
 - **Graph workflows:** nested workflows as nodes, dynamic nodes, node input
   and output schemas.
-- **Models:** context caching.
+- **Models:** context caching; OpenAI's Responses API, which some OpenAI models
+  need for tools.
 - **MCP:** resources, prompts, sampling, elicitation, OAuth sign-in.
 - **Evaluation:** LLM-judged and rubric metrics, user simulation, repeated
   runs.

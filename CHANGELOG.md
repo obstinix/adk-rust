@@ -24,6 +24,8 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
 - Retries in the Gemini and OpenAI-compatible clients (`.retry(policy)`), which
   honor the provider's `retry-after`; a 10 s connect timeout;
   `Error::is_transient`; `RetryPolicy::none`.
+- `ThinkingConfig::thinking_level`, which Gemini 3 models use instead of a
+  budget.
 - The core builds for `wasm32-unknown-unknown` and runs in a browser.
 - Documentation: an API reference on the site, generated from the source;
   guides to the architecture, events and error handling; examples on 41 items
@@ -39,6 +41,11 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
 
 ### Fixed
 
+- The OpenAI client sends `max_output_tokens` to OpenAI as
+  `max_completion_tokens`; its reasoning models reject `max_tokens`. Other
+  servers still get `max_tokens`.
+- The examples and guides name models that are available: Google retired
+  `gemini-2.5-flash` on 2026-12-01.
 - A turn that was dropped while a tool ran left a call without a response in
   the session, and OpenAI, Claude and Gemini rejected every later request. The
   same call blocked compaction for good.

@@ -15,8 +15,11 @@ directory has complete programs. Two need no API key.
 git clone https://github.com/obstinix/adk-rust
 cd adk-rust
 cargo run --example graph_approval
-GEMINI_API_KEY=... cargo run --example weather
 ```
+
+The others read the key from `GEMINI_API_KEY`: set it as in the
+[quickstart](../get-started/quickstart.md#3-run-it), then
+`cargo run --example weather`.
 
 ## Recipes
 

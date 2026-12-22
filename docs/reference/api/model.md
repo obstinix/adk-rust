@@ -67,7 +67,7 @@ models as `Arc<dyn Model>`.
 
 <pre class="api-sig" tabindex="0"><code><b>fn</b> name(&amp;<b>self</b>) -&gt; &amp;str</code></pre>
 
-The model's default name, e.g. `"gemini-2.5-flash"`.
+The model's default name, e.g. `"gemini-3.8-flash"`.
 
 ### `generate` { #Model.generate }
 
@@ -537,6 +537,7 @@ with [`FinishReason::STOP`](#FinishReason.STOP).
 <b>pub</b> <b>struct</b> ThinkingConfig {
     <b>pub</b> include_thoughts: Option&lt;bool&gt;,
     <b>pub</b> thinking_budget: Option&lt;i32&gt;,
+    <b>pub</b> thinking_level: Option&lt;String&gt;,
 }</code></pre>
 
 Reasoning settings.
@@ -548,6 +549,11 @@ Reasoning settings.
 
 <span id="ThinkingConfig.thinking_budget"></span>`thinking_budget: Option<i32>`
 :   Token budget for thinking (`0` disables it where allowed).
+
+<span id="ThinkingConfig.thinking_level"></span>`thinking_level: Option<String>`
+:   How much to reason, e.g. `"LOW"`, `"MEDIUM"` or `"HIGH"`: Gemini 3 and
+    later use this instead of a budget. Which levels exist depends on the
+    model.
 
 **Implements:** `Clone`, `Debug`, `Default`, `Deserialize<'de>`, `Eq`, `PartialEq`, `Serialize`
 

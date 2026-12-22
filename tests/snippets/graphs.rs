@@ -196,12 +196,13 @@ pub mod human {
     // --8<-- [end:human]
 
     use adkit::prelude::*;
-    use futures::TryStreamExt;
 
     #[tokio::test]
     async fn pauses_then_resumes() -> adkit::Result<()> {
         let runner = Runner::builder("app", approvals()?).build()?;
         // --8<-- [start:human-run]
+        use futures::TryStreamExt;
+
         // Turn 1: the workflow asks and the turn ends.
         let events: Vec<Event> = runner
             .run("u", "s", Content::user("250"))

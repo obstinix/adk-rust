@@ -12,8 +12,8 @@
 //!   `tool_calls`, and function responses become `tool` messages.
 //! - Images, PDFs and WAV/MP3 audio in inline data are sent as data URLs or
 //!   `input_audio`; other inline data is rejected.
-//! - `temperature`, `top_p`, `max_output_tokens` (`max_tokens`),
-//!   `stop_sequences`, `seed` and the JSON response settings
+//! - `temperature`, `top_p`, `max_output_tokens` (`max_completion_tokens`
+//!   for OpenAI itself, `max_tokens` for other servers), `stop_sequences`, `seed` and the JSON response settings
 //!   (`response_format`) map directly. `top_k` is sent as `top_k`, which
 //!   OpenAI itself rejects but several local servers accept. Thinking
 //!   settings have no standard field and are rejected: set the server's own
@@ -54,7 +54,7 @@ const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 ///
 /// # fn demo() -> adkit::Result<()> {
 /// // OpenAI, with OPENAI_API_KEY set:
-/// let gpt = OpenAi::from_env("gpt-5-mini")?;
+/// let gpt = OpenAi::from_env("gpt-6-luna")?;
 /// // A local Ollama server, which needs no key:
 /// let local = OpenAi::builder("llama3.2")
 ///     .base_url("http://localhost:11434/v1")
@@ -228,9 +228,19 @@ impl Model for OpenAi {
 }
 
 impl Inner {
+    /// OpenAI deprecated `max_tokens`, and its reasoning models reject it.
+    /// Compatible servers often know only the old name.
+    fn max_tokens_field(&self) -> &'static str {
+        if self.base_url == DEFAULT_BASE_URL {
+            "max_completion_tokens"
+        } else {
+            "max_tokens"
+        }
+    }
+
     async fn send(&self, req: &LlmRequest) -> Result<reqwest::Response> {
         let model = req.model.as_deref().unwrap_or(&self.model);
-        let body = serde_json::to_vec(&request_body(model, req)?)?;
+        let body = serde_json::to_vec(&request_body(model, req, self.max_tokens_field())?)?;
         let mut request = self
             .http
             .post(format!("{}/chat/completions", self.base_url))
@@ -280,7 +290,7 @@ fn api_error(status: u16, body: &[u8]) -> Error {
 }
 
 /// The JSON body of a chat completions request.
-fn request_body(model: &str, req: &LlmRequest) -> Result<Value> {
+fn request_body(model: &str, req: &LlmRequest, max_tokens_field: &str) -> Result<Value> {
     let mut messages = Vec::new();
     if let Some(si) = &req.system_instruction {
         let text = si.text();
@@ -327,7 +337,7 @@ fn request_body(model: &str, req: &LlmRequest) -> Result<Value> {
         put("top_k", json!(k));
     }
     if let Some(n) = c.max_output_tokens {
-        put("max_tokens", json!(n));
+        put(max_tokens_field, json!(n));
     }
     if !c.stop_sequences.is_empty() {
         put("stop", json!(c.stop_sequences));
@@ -823,7 +833,7 @@ mod tests {
         );
         req.config.response_json_schema = Some(json!({"type": "object"}));
         req.extra_body.insert("user".into(), json!("u1"));
-        let body = request_body("gpt-x", &req).unwrap();
+        let body = request_body("gpt-x", &req, "max_tokens").unwrap();
         assert_eq!(
             body,
             json!({
@@ -850,6 +860,21 @@ mod tests {
     }
 
     #[test]
+    fn openai_gets_the_current_name_of_the_token_limit() {
+        let field = |url: &str| {
+            let model = OpenAi::builder("m").base_url(url).build().unwrap();
+            model.inner.max_tokens_field()
+        };
+        assert_eq!(field("https://api.openai.com/v1/"), "max_completion_tokens");
+        assert_eq!(field("http://localhost:11434/v1"), "max_tokens");
+        let mut req = LlmRequest::new([Content::user("hi")]);
+        req.config.max_output_tokens = Some(9);
+        let body = request_body("m", &req, "max_completion_tokens").unwrap();
+        assert_eq!(body["max_completion_tokens"], 9);
+        assert_eq!(body.get("max_tokens"), None);
+    }
+
+    #[test]
     fn images_become_data_urls_and_unknown_media_fails() {
         let req = LlmRequest::new([Content::new(
             Role::User,
@@ -858,7 +883,7 @@ mod tests {
                 Part::inline_data("image/png", vec![1, 2, 3]),
             ],
         )]);
-        let body = request_body("m", &req).unwrap();
+        let body = request_body("m", &req, "max_tokens").unwrap();
         assert_eq!(
             body["messages"][0]["content"],
             json!([
@@ -871,7 +896,7 @@ mod tests {
             [Part::inline_data("application/zip", vec![0])],
         )]);
         assert!(matches!(
-            request_body("m", &bad),
+            request_body("m", &bad, "max_tokens"),
             Err(Error::InvalidArgument(_))
         ));
     }

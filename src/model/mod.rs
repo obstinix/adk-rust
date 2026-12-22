@@ -46,7 +46,7 @@ pub type LlmResponseStream = BoxStream<'static, Result<LlmResponse>>;
 /// [module documentation](self). The trait is object safe, so agents hold
 /// models as `Arc<dyn Model>`.
 pub trait Model: Send + Sync + 'static {
-    /// The model's default name, e.g. `"gemini-2.5-flash"`.
+    /// The model's default name, e.g. `"gemini-3.8-flash"`.
     fn name(&self) -> &str;
 
     /// Sends `req` and returns the response stream. No work happens until the
@@ -210,6 +210,11 @@ pub struct ThinkingConfig {
     /// Token budget for thinking (`0` disables it where allowed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_budget: Option<i32>,
+    /// How much to reason, e.g. `"LOW"`, `"MEDIUM"` or `"HIGH"`: Gemini 3 and
+    /// later use this instead of a budget. Which levels exist depends on the
+    /// model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
 }
 
 /// Why the model stopped. Wraps the provider's string so new values are not

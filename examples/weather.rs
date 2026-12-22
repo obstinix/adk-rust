@@ -26,7 +26,7 @@ async fn main() -> adkit::Result<()> {
     )?;
 
     let agent = LlmAgent::builder("assistant")
-        .model(Gemini::from_env("gemini-2.5-flash")?)
+        .model(Gemini::from_env("gemini-3.8-flash")?)
         .instruction("You are a helpful assistant. Use tools when useful.")
         .tool(weather)
         .build()?;

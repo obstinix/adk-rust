@@ -43,7 +43,7 @@ async fn main() -> adkit::Result<()> {
     .require_confirmation_if(|refund: &Refund| refund.cents > 5_000);
 
     let agent = LlmAgent::builder("support")
-        .model(Gemini::from_env("gemini-2.5-flash")?)
+        .model(Gemini::from_env("gemini-3.8-flash")?)
         .instruction("You handle refunds for a shop. Ask for the order and the amount.")
         .tool(refund)
         .build()?;

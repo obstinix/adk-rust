@@ -5,10 +5,10 @@ pub mod gemini {
     fn gemini() -> adkit::Result<()> {
         // --8<-- [start:gemini]
         // Reads GOOGLE_API_KEY, or GEMINI_API_KEY if that is unset.
-        let quick = Gemini::from_env("gemini-2.5-flash")?;
+        let quick = Gemini::from_env("gemini-3.8-flash")?;
 
         // Or configure it explicitly.
-        let configured = Gemini::builder("gemini-2.5-pro")
+        let configured = Gemini::builder("gemini-3.5-flash-lite")
             .api_key(std::env::var("MY_GEMINI_KEY").unwrap_or_default())
             .timeout(std::time::Duration::from_secs(120))
             .build()?;
@@ -22,7 +22,7 @@ pub mod gemini {
         // --8<-- [start:vertex]
         // Signs in with Application Default Credentials
         // (gcloud auth application-default login, or a service account).
-        let model = Gemini::vertex_from_env("gemini-2.5-flash", "my-project", "us-central1")?;
+        let model = Gemini::vertex_from_env("gemini-3.8-flash", "my-project", "global")?;
         // --8<-- [end:vertex]
         let _ = model;
         Ok(())
@@ -36,7 +36,7 @@ pub mod openai {
     fn openai() -> adkit::Result<()> {
         // --8<-- [start:openai]
         // OpenAI itself: reads OPENAI_API_KEY.
-        let gpt = OpenAi::from_env("gpt-4.1-mini")?;
+        let gpt = OpenAi::from_env("gpt-6-luna")?;
 
         // Any OpenAI-compatible server: Ollama, vLLM, OpenRouter, ...
         let local = OpenAi::builder("llama3.2")
@@ -48,6 +48,40 @@ pub mod openai {
             .build()?;
         // --8<-- [end:openai]
         let _ = (gpt, local, routed);
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "openai", feature = "testing"))]
+pub mod openai_tools {
+    use adkit::prelude::*;
+    use serde_json::json;
+
+    // --8<-- [start:openai-tools]
+    /// An agent whose tools work on OpenAI's reasoning models.
+    fn with_tools(model: impl Model, tool: FunctionTool) -> adkit::Result<LlmAgent> {
+        LlmAgent::builder("assistant")
+            .model(model)
+            .tool(tool)
+            .before_model(|_ctx, mut request| async move {
+                request
+                    .extra_body
+                    .insert("reasoning_effort".into(), json!("none"));
+                Ok(BeforeModel::Continue(request))
+            })
+            .build()
+    }
+    // --8<-- [end:openai-tools]
+
+    #[tokio::test]
+    async fn the_field_reaches_the_request() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m").reply_text("ok");
+        let tool = FunctionTool::new("t", "A tool.", |_: serde_json::Value, _ctx| async move {
+            Ok("done")
+        })?;
+        let runner = Runner::builder("app", with_tools(model.clone(), tool)?).build()?;
+        runner.ask("u", "s", "hi").await?;
+        assert_eq!(model.requests()[0].extra_body["reasoning_effort"], "none");
         Ok(())
     }
 }
@@ -199,7 +233,7 @@ pub mod settings {
         use adkit::model::openai::OpenAi;
         use std::time::Duration;
 
-        let model = OpenAi::builder("gpt-4.1-mini")
+        let model = OpenAi::builder("gpt-6-luna")
             .api_key("sk-...")
             .timeout(Duration::from_secs(60)) // for each attempt
             .retry(

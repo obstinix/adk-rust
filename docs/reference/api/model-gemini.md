@@ -68,7 +68,7 @@ use adkit::model::{Gemini, LlmRequest, Model};
 use adkit::types::Content;
 use futures::StreamExt;
 
-let model = Gemini::from_env("gemini-2.5-flash")?;
+let model = Gemini::from_env("gemini-3.8-flash")?;
 let mut responses = model.generate(LlmRequest::new([Content::user("Hi!")]));
 while let Some(response) = responses.next().await {
     println!("{}", response?.text_content());
@@ -83,7 +83,7 @@ Cloning is cheap and shares the HTTP connection pool.
 
 <pre class="api-sig" tabindex="0"><code><b>pub</b> <b>fn</b> new(model: <b>impl</b> Into&lt;String&gt;, api_key: <b>impl</b> Into&lt;String&gt;) -&gt; <a href="../error/#Result">Result</a>&lt;<b>Self</b>&gt;</code></pre>
 
-A client for `model` (e.g. `"gemini-2.5-flash"`) using `api_key`.
+A client for `model` (e.g. `"gemini-3.8-flash"`) using `api_key`.
 
 ### `from_env` { #Gemini.from_env }
 

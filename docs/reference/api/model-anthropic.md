@@ -29,7 +29,7 @@ Messages API:
   when streaming); `stop_sequences` maps directly; a JSON response schema
   becomes `output_config.format`; `include_thoughts` asks for adaptive
   thinking with summarized thoughts.
-- `temperature`, `top_p`, `top_k`, `seed`, a thinking budget, and a JSON
+- `temperature`, `top_p`, `top_k`, `seed`, a thinking budget or level, and a JSON
   MIME type without a schema are rejected: current Claude models do not
   accept them. Other API fields can be set through `extra_body`.
 

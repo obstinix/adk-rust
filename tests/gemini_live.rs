@@ -9,7 +9,7 @@ use futures::StreamExt;
 use serde_json::json;
 
 fn model() -> Gemini {
-    let name = std::env::var("ADKIT_LIVE_MODEL").unwrap_or_else(|_| "gemini-2.5-flash".into());
+    let name = std::env::var("ADKIT_LIVE_MODEL").unwrap_or_else(|_| "gemini-3.8-flash".into());
     Gemini::from_env(name).expect("set GOOGLE_API_KEY or GEMINI_API_KEY")
 }
 

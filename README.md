@@ -21,7 +21,7 @@ Python.
 **[Run an agent in your browser](https://obstinix.github.io/adk-rust/#console)** ·
 [Documentation](https://obstinix.github.io/adk-rust/get-started/) ·
 [Quickstart](https://obstinix.github.io/adk-rust/get-started/quickstart/) ·
-[API reference](https://obstinix.github.io/adk-rust/api/adkit/) ·
+[API reference](https://obstinix.github.io/adk-rust/reference/api/) ·
 [ADK compatibility](https://obstinix.github.io/adk-rust/reference/compatibility/)
 
 <p align="center">
@@ -70,7 +70,7 @@ async fn main() -> adkit::Result<()> {
     )?;
 
     let agent = LlmAgent::builder("assistant")
-        .model(Gemini::from_env("gemini-2.5-flash")?)
+        .model(Gemini::from_env("gemini-3.8-flash")?)
         .instruction("You are a helpful assistant. Use tools when useful.")
         .tool(weather)
         .build()?;
@@ -83,8 +83,8 @@ async fn main() -> adkit::Result<()> {
 ```
 
 The [quickstart](https://obstinix.github.io/adk-rust/get-started/quickstart/)
-walks through it, shows the events of a turn, and tests the agent without an
-API key.
+walks through it, shows the events of a turn, and tests the agent with a
+scripted model that needs no API key.
 
 ## What's included
 

@@ -20,7 +20,7 @@ Agents depend only on the trait, so changing the provider changes one line:
 
 ```rust
 let agent = LlmAgent::builder("assistant")
-    .model(OpenAi::from_env("gpt-4.1-mini")?)   // or Gemini::from_env(...), Claude::from_env(...)
+    .model(OpenAi::from_env("gpt-6-luna")?)   // or Gemini::from_env(...), Claude::from_env(...)
     .instruction("Answer briefly.")
     .build()?;
 ```
@@ -36,13 +36,13 @@ dropping it silently:
 
 | Setting | Gemini | OpenAI-compatible | Claude |
 |---|---|---|---|
-| `temperature`, `top_p` | yes | yes | rejected (current models refuse them) |
-| `top_k` | yes | sent as `top_k` | rejected |
-| `max_output_tokens` | yes | `max_tokens` | `max_tokens` (default 16 000, 64 000 streaming) |
+| `temperature`, `top_p` | sent; Gemini 3 models ignore or refuse them | sent; OpenAI's reasoning models refuse them | rejected (current models refuse them) |
+| `top_k` | sent; Gemini 3 models ignore or refuse it | sent as `top_k` | rejected |
+| `max_output_tokens` | yes | `max_completion_tokens` for OpenAI, `max_tokens` for other servers | `max_tokens` (default 16 000, 64 000 streaming) |
 | `stop_sequences` | yes | yes | yes |
 | `seed` | yes | yes | rejected |
 | `response_json_schema` | yes | `response_format` | `output_config.format` |
-| `thinking_config` | yes | rejected; use the server's own field | `include_thoughts` only |
+| `thinking_config` | `thinking_level` (Gemini 3), `thinking_budget` (older), `include_thoughts` | rejected; use the server's own field | `include_thoughts` only |
 
 Set them on the agent. This one answers in JSON of a fixed shape:
 

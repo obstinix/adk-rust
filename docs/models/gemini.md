@@ -31,6 +31,11 @@ adkit = { git = "https://github.com/obstinix/adk-rust", features = ["vertex"] }
 key in `GOOGLE_APPLICATION_CREDENTIALS`, or the metadata server on Google
 Cloud. To supply tokens another way, use `Gemini::builder(model).vertex(project, location).access_token_source(source)`.
 
+The location is part of the endpoint: `global`, or a region that
+[serves the model](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/locations).
+The `us` and `eu` multi-regions have endpoints of their own, which you set with
+`base_url`.
+
 ## Builder options
 
 | Method | Purpose |
@@ -45,6 +50,11 @@ Cloud. To supply tokens another way, use `Gemini::builder(model).vertex(project,
 
 ## Notes
 
+- Gemini 3 models take a `thinking_level` in `ThinkingConfig` (`"LOW"`,
+  `"MEDIUM"`, `"HIGH"`) and deprecate `thinking_budget`, `temperature`, `top_p`
+  and `top_k`. Leave those unset. Google's
+  [model list](https://ai.google.dev/gemini-api/docs/models) has the current
+  names.
 - Function declarations are sent as `parametersJsonSchema`, as ADK Go does.
 - Thought parts are returned when `thinking_config.include_thoughts` is set.
 

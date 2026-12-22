@@ -7,7 +7,7 @@ pub mod serve {
     async fn main() -> adkit::Result<()> {
         let agent = LlmAgent::builder("support")
             .description("Answers questions about orders.")
-            .model(Gemini::from_env("gemini-2.5-flash")?)
+            .model(Gemini::from_env("gemini-3.8-flash")?)
             .build()?;
         let runner = Runner::builder("support_app", agent).build()?;
 

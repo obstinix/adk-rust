@@ -17,6 +17,20 @@ adkit = { git = "https://github.com/obstinix/adk-rust", features = ["openai"] }
 `from_env` reads `OPENAI_API_KEY` and, if set, `OPENAI_BASE_URL`. Local
 servers usually need no key.
 
+## Tools on OpenAI's own models
+
+OpenAI's reasoning models accept tools on this API only with
+`reasoning_effort` set to `none`. Without it they answer a request that has
+tools with HTTP 400. Set it for an agent that has any:
+
+```rust
+--8<-- "tests/snippets/models.rs:openai-tools"
+```
+
+GPT-6 Luna and GPT-6 Sol work this way. OpenAI offers tools on some models, such
+as GPT-6.1 Sol and GPT-6 Astra, only through its Responses API, which adkit does
+not support yet. Other servers are not affected.
+
 ## Builder options
 
 | Method | Purpose |
@@ -39,7 +53,8 @@ servers usually need no key.
   parts.
 - Thinking settings have no standard field: set the server's own, such as
   `reasoning_effort`, in `extra_body`.
-
+- `max_output_tokens` is sent as `max_completion_tokens` to OpenAI and as
+  `max_tokens` to any other `base_url`.
 - `top_k` is sent as `top_k`: several local servers accept it, OpenAI does not.
 - Streaming asks for token counts with `stream_options.include_usage`, so
   `usage_metadata` is set on the final event if the server reports them.

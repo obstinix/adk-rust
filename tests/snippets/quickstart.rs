@@ -24,7 +24,7 @@ pub mod first_agent {
 
         let agent = LlmAgent::builder("weather_assistant")
             .description("Answers questions about the weather.")
-            .model(Gemini::from_env("gemini-2.5-flash")?)
+            .model(Gemini::from_env("gemini-3.8-flash")?)
             .instruction("You answer weather questions. Use get_weather for current conditions.")
             .tool(weather)
             .build()?;
@@ -42,9 +42,10 @@ pub mod first_agent {
 
 pub mod events {
     use adkit::prelude::*;
-    use futures::StreamExt;
 
     // --8<-- [start:events]
+    use futures::StreamExt;
+
     /// Prints every event of one turn: tool calls, tool results and replies.
     async fn show_turn(runner: &Runner) -> adkit::Result<()> {
         let mut events = runner.run("user-1", "session-1", Content::user("Weather in Paris?"));

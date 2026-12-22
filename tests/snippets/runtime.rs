@@ -1,9 +1,10 @@
 pub mod streaming {
     use adkit::prelude::*;
+
+    // --8<-- [start:streaming]
     use futures::StreamExt;
     use std::io::Write;
 
-    // --8<-- [start:streaming]
     async fn stream_reply(runner: &Runner) -> adkit::Result<()> {
         let config = RunConfig::default().streaming(StreamingMode::Sse);
         let mut events = runner.run_with_config(
@@ -39,10 +40,11 @@ pub mod streaming {
 
 pub mod cancellation {
     use adkit::prelude::*;
+
+    // --8<-- [start:cancel]
     use futures::StreamExt;
     use std::time::Duration;
 
-    // --8<-- [start:cancel]
     /// Gives a turn at most `limit`. Dropping the stream cancels the turn:
     /// running tools, model calls and graph nodes stop with it.
     async fn ask_with_deadline(runner: &Runner, text: &str, limit: Duration) -> Option<String> {

@@ -33,8 +33,8 @@ it to `Claude::new(model, client)`.
 
 ## Rejected settings
 
-Current Claude models refuse `temperature`, `top_p`, `top_k`, a seed and a
-fixed thinking budget. The client returns `Error::InvalidArgument` for these
+Current Claude models refuse `temperature`, `top_p`, `top_k`, a seed, a
+thinking level and a fixed thinking budget. The client returns `Error::InvalidArgument` for these
 instead of sending a request that would fail. Set other API fields, such as
 `output_config.effort`, through `extra_body`.
 

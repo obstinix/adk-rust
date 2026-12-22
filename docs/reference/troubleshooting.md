@@ -1,5 +1,9 @@
 # Troubleshooting
 
+These are the messages as `{error}` prints them. A `main` that returns the
+error prints Rust's debug form instead, such as
+`Error: Configuration("set GOOGLE_API_KEY or GEMINI_API_KEY")`.
+
 ## Setup
 
 **`configuration error: set GOOGLE_API_KEY or GEMINI_API_KEY`**
@@ -38,10 +42,15 @@
 : The invocation reached `RunConfig::max_llm_calls` (500 by default),
   usually a loop without an exit. Set `max_iterations` on `LoopAgent`s.
 
-**`Gemini API error (HTTP 400 ...)` or `(HTTP 404 ...)`**
+**`gemini API error (HTTP 400 ...)` or `(HTTP 404 ...)`**
 : The model name is wrong or not available to your key or region.
 
-**`Gemini API error (HTTP 429 ...)`**
+**`openai API error (HTTP 400 ...)` that names `reasoning_effort`**
+: OpenAI's reasoning models take tools only with `reasoning_effort` set to
+  `none`; see [tools on OpenAI's own
+  models](../models/openai.md#tools-on-openais-own-models).
+
+**`gemini API error (HTTP 429 ...)`**
 : Rate limited, and [retries](../models/index.md#retries) did not help or the
   provider asked for a longer wait than the policy's `max_delay`. Raise it, or
   run the turn again later.
@@ -65,7 +74,7 @@
   answers a request that is already closed. Answer each request with a function
   response whose id is the request's interrupt id.
 
-**`node "..." failed: workflow error: node produced more than one output`**
+**`... produced more than one output`**
 : A node may produce one output and one route choice per activation.
 
 **A paused workflow is gone after a restart**

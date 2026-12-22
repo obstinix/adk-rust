@@ -18,7 +18,7 @@
 //!   when streaming); `stop_sequences` maps directly; a JSON response schema
 //!   becomes `output_config.format`; `include_thoughts` asks for adaptive
 //!   thinking with summarized thoughts.
-//! - `temperature`, `top_p`, `top_k`, `seed`, a thinking budget, and a JSON
+//! - `temperature`, `top_p`, `top_k`, `seed`, a thinking budget or level, and a JSON
 //!   MIME type without a schema are rejected: current Claude models do not
 //!   accept them. Other API fields can be set through `extra_body`.
 //!
@@ -207,10 +207,10 @@ fn request_params(default_model: &str, req: &LlmRequest) -> Result<MessageCreate
     }
     if c.thinking_config
         .as_ref()
-        .is_some_and(|t| t.thinking_budget.is_some())
+        .is_some_and(|t| t.thinking_budget.is_some() || t.thinking_level.is_some())
     {
         return Err(unsupported(
-            "a thinking budget (use include_thoughts, or output_config.effort in extra_body)",
+            "a thinking budget or level (use include_thoughts, or output_config.effort in extra_body)",
         ));
     }
     if c.response_json_schema.is_none()

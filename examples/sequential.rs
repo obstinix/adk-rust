@@ -14,7 +14,7 @@ use futures::StreamExt;
 
 #[tokio::main]
 async fn main() -> adkit::Result<()> {
-    let model: Arc<dyn Model> = Arc::new(Gemini::from_env("gemini-2.5-flash")?);
+    let model: Arc<dyn Model> = Arc::new(Gemini::from_env("gemini-3.8-flash")?);
 
     let researcher = LlmAgent::builder("researcher")
         .shared_model(model.clone())

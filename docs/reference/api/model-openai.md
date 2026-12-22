@@ -23,8 +23,8 @@ Mapping from `adkit` requests:
   `tool_calls`, and function responses become `tool` messages.
 - Images, PDFs and WAV/MP3 audio in inline data are sent as data URLs or
   `input_audio`; other inline data is rejected.
-- `temperature`, `top_p`, `max_output_tokens` (`max_tokens`),
-  `stop_sequences`, `seed` and the JSON response settings
+- `temperature`, `top_p`, `max_output_tokens` (`max_completion_tokens`
+  for OpenAI itself, `max_tokens` for other servers), `stop_sequences`, `seed` and the JSON response settings
   (`response_format`) map directly. `top_k` is sent as `top_k`, which
   OpenAI itself rejects but several local servers accept. Thinking
   settings have no standard field and are rejected: set the server's own
@@ -56,7 +56,7 @@ A model reached through an OpenAI-compatible chat completions API.
 use adkit::model::openai::OpenAi;
 
 // OpenAI, with OPENAI_API_KEY set:
-let gpt = OpenAi::from_env("gpt-5-mini")?;
+let gpt = OpenAi::from_env("gpt-6-luna")?;
 // A local Ollama server, which needs no key:
 let local = OpenAi::builder("llama3.2")
     .base_url("http://localhost:11434/v1")

@@ -91,7 +91,7 @@ struct VertexLocation {
 /// use futures::StreamExt;
 ///
 /// # async fn demo() -> adkit::Result<()> {
-/// let model = Gemini::from_env("gemini-2.5-flash")?;
+/// let model = Gemini::from_env("gemini-3.8-flash")?;
 /// let mut responses = model.generate(LlmRequest::new([Content::user("Hi!")]));
 /// while let Some(response) = responses.next().await {
 ///     println!("{}", response?.text_content());
@@ -118,7 +118,7 @@ struct Inner {
 }
 
 impl Gemini {
-    /// A client for `model` (e.g. `"gemini-2.5-flash"`) using `api_key`.
+    /// A client for `model` (e.g. `"gemini-3.8-flash"`) using `api_key`.
     pub fn new(model: impl Into<String>, api_key: impl Into<String>) -> Result<Self> {
         GeminiBuilder::new(model).api_key(api_key).build()
     }
@@ -640,6 +640,19 @@ mod tests {
     fn empty_key_is_rejected() {
         let err = Gemini::new("gemini-2.5-flash", "  ").unwrap_err();
         assert!(matches!(err, Error::Configuration(_)));
+    }
+
+    #[test]
+    fn thinking_level_is_sent() {
+        let mut req = LlmRequest::new([Content::user("hi")]);
+        req.config.thinking_config = Some(crate::model::ThinkingConfig {
+            thinking_level: Some("LOW".into()),
+            ..Default::default()
+        });
+        assert_eq!(
+            request_body(&req).unwrap()["generationConfig"],
+            json!({"thinkingConfig": {"thinkingLevel": "LOW"}})
+        );
     }
 
     #[test]

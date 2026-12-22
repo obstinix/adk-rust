@@ -12,7 +12,7 @@
 //!
 //! An agent with one tool. `testing::MockModel` stands in for a
 //! model here, so the example runs without a key; with one, use
-//! `Gemini::from_env("gemini-2.5-flash")?`.
+//! `Gemini::from_env("gemini-3.8-flash")?`.
 //!
 //! ```
 //! # #[cfg(feature = "testing")]

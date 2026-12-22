@@ -107,7 +107,7 @@ use adkit::a2a::A2aServer;
 use adkit::prelude::*;
 
 let agent = LlmAgent::builder("helper")
-    .model(Gemini::from_env("gemini-2.5-flash")?)
+    .model(Gemini::from_env("gemini-3.8-flash")?)
     .build()?;
 let runner = Runner::builder("helper_app", agent).build()?;
 let app = A2aServer::new(runner, "http://localhost:8080").router();

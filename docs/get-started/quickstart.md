@@ -1,14 +1,18 @@
 # Quickstart
 
 Build an agent that answers weather questions with a tool, run it against
-Gemini, look at the events of a turn, and test it without an API key.
+Gemini, look at the events of a turn, and test it with a scripted model.
+
+Running it against Gemini needs an API key. The test in
+[step 5](#5-test-without-an-api-key) does not.
 
 ## 1. Create a project
 
 ```sh
-cargo new weather-agent && cd weather-agent
+cargo new weather-agent
+cd weather-agent
 cargo add adkit --git https://github.com/obstinix/adk-rust
-cargo add schemars serde serde_json
+cargo add futures schemars serde_json
 cargo add serde --features derive
 cargo add tokio --features macros,rt-multi-thread
 ```
@@ -35,10 +39,19 @@ The pieces:
 
 Get a key from [Google AI Studio](https://aistudio.google.com/apikey), then:
 
-```sh
-export GEMINI_API_KEY=...
-cargo run
-```
+=== "Linux and macOS"
+
+    ```sh
+    export GEMINI_API_KEY=...
+    cargo run
+    ```
+
+=== "Windows (PowerShell)"
+
+    ```powershell
+    $env:GEMINI_API_KEY = "..."
+    cargo run
+    ```
 
 It prints the model's answer, for example:
 
@@ -51,13 +64,15 @@ your tool.
 
 ## 4. See the events
 
-`ask` hides the turn's steps. `run` streams every event instead:
+`ask` hides the turn's steps. `run` streams every event instead. Add this
+below `main`:
 
 ```rust
 --8<-- "tests/snippets/quickstart.rs:events"
 ```
 
-For the weather question this prints:
+In `main`, replace the lines from `let reply` to `println!` with
+`show_turn(&runner).await?;`. For the weather question this prints:
 
 ```text
 weather_assistant calls get_weather({"city":"Paris"})
@@ -71,12 +86,16 @@ final answer. [Key concepts](concepts.md) explains them.
 ## 5. Test without an API key
 
 `MockModel` (feature `testing`) replays scripted responses and records every
-request, so agent behavior is tested offline and deterministically:
+request, so agent behavior is tested offline and deterministically. Add to
+`Cargo.toml`:
 
 ```toml
 [dev-dependencies]
 adkit = { git = "https://github.com/obstinix/adk-rust", features = ["testing"] }
 ```
+
+Save this as `tests/agent.rs` and run `cargo test`. It needs no key and no
+network:
 
 ```rust
 --8<-- "tests/snippets/testing.rs:mock-test"
@@ -86,9 +105,9 @@ adkit = { git = "https://github.com/obstinix/adk-rust", features = ["testing"] }
 
 | Error | Cause |
 |---|---|
-| `configuration error: set GOOGLE_API_KEY or GEMINI_API_KEY` | No key in the environment. |
-| `Gemini API error (HTTP 400 ...)` | The model name is wrong or not available to your key. |
-| `invalid argument: invalid agent name` | Agent and tool names must be identifiers: letters, digits and `_`. |
+| `Error: Configuration("set GOOGLE_API_KEY or GEMINI_API_KEY")` | No key in the environment. |
+| `Error: Api { provider: "gemini", status: 404, ... }` | The model name is wrong or not available to your key. |
+| `Error: InvalidArgument("invalid agent name ...")` | Agent and tool names must be identifiers: letters, digits and `_`. |
 
 More in [Troubleshooting](../reference/troubleshooting.md).
 
