@@ -233,6 +233,12 @@ body { -webkit-font-smoothing: antialiased; }
 .md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--c-accent); font-weight: 600; }
 .md-nav__link:hover { color: var(--c-ink); }
 .md-nav__title { color: var(--c-ink-2); }
+/* Links to a section's own page: as tall, and as far apart, as the links below them. */
+.md-nav__container > .md-nav__link:first-child { padding-block: 0.15rem; }
+/* The section heading scrolls with its list; pinned, it covers the links under it. */
+@media (min-width: 76.25em) {
+  .md-nav--lifted > .md-nav__list > .md-nav__item--active > .md-nav__link { position: static; }
+}
 .md-path { font-size: 0.68rem; color: var(--c-muted); }
 
 /* ---- Code: graphite in both schemes ---- */
