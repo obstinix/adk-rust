@@ -68,7 +68,7 @@ leaves a history that is true up to that point.
 | Trait | Implement it to | Built in |
 |---|---|---|
 | [`Agent`](../agents/custom-agents.md) | decide in code what happens next | `LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, `FnAgent`, `Workflow`, `RemoteA2aAgent` |
-| [`Model`](../models/custom.md) | reach another provider | `Gemini`, `OpenAi`, `Claude`, `MockModel` |
+| [`Model`](../models/custom.md) | reach another provider | `Gemini`, `OpenAiResponses`, `OpenAi`, `Claude`, `MockModel` |
 | [`Tool`](../tools/index.md#writing-a-tool-by-hand) | control a tool's schema and call | `FunctionTool`, `AgentTool`, [others](../tools/built-in-tools.md) |
 | [`Toolset`](../tools/index.md#choosing-tools-per-request) | decide the tools per request | `McpToolset` |
 | [`Node`](../graphs/index.md) | write a graph step that yields several events | `FnNode`, `AgentNode` |

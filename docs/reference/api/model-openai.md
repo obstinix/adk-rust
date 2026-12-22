@@ -1,6 +1,6 @@
 ---
 title: adkit::model::openai
-description: "A Model for OpenAI-compatible chat completions APIs (feature openai)."
+description: "Models behind OpenAI's APIs (feature openai)."
 ---
 
 <!-- Written by docs/api_reference.py from the doc comments in src/. Do not edit. -->
@@ -9,10 +9,15 @@ description: "A Model for OpenAI-compatible chat completions APIs (feature opena
 
 <div class="requires" markdown><span>Feature `openai`</span></div>
 
-A [`Model`](model.md#Model) for OpenAI-compatible chat completions APIs (feature
-`openai`).
+Models behind OpenAI's APIs (feature `openai`).
 
-One client covers OpenAI and the many servers that copy its
+- [`OpenAiResponses`](#OpenAiResponses) calls OpenAI's own models through the Responses API.
+- [`OpenAi`](#OpenAi) calls the chat completions API that OpenAI shares with many
+  other servers.
+
+**Chat completions**
+
+[`OpenAi`](#OpenAi) covers OpenAI and the many servers that copy its
 `POST /chat/completions` API: Ollama, vLLM, LM Studio, llama.cpp,
 OpenRouter, Groq, Together and others. Point [`OpenAiBuilder::base_url`](#OpenAiBuilder.base_url) at
 the server's `/v1` URL.
@@ -26,25 +31,27 @@ Mapping from `adkit` requests:
 - `temperature`, `top_p`, `max_output_tokens` (`max_completion_tokens`
   for OpenAI itself, `max_tokens` for other servers), `stop_sequences`, `seed` and the JSON response settings
   (`response_format`) map directly. `top_k` is sent as `top_k`, which
-  OpenAI itself rejects but several local servers accept. Thinking
-  settings have no standard field and are rejected: set the server's own
-  field (e.g. `reasoning_effort`) in `extra_body`.
+  OpenAI itself rejects but several local servers accept.
+- `thinking_level` is sent as `reasoning_effort`. The other thinking
+  settings have no common field and are rejected: set the server's own
+  field in `extra_body`.
 - Streaming asks for usage with `stream_options.include_usage`.
 - `reasoning_content` in responses (DeepSeek, vLLM, Ollama) becomes thought
   parts.
 
 Requests that fail in passing are retried ([`OpenAiBuilder::retry`](#OpenAiBuilder.retry)).
 
-Not supported yet: the Responses API and audio output.
+Not supported yet: audio output.
 
-**Guides:** [OpenAI-compatible APIs](../../models/openai.md)
+**Guides:** [OpenAI and compatible APIs](../../models/openai.md)
 
 **Uses types from:** [`model`](model.md), [`error`](error.md)
 
 | Structs | |
 |---|---|
 | [`OpenAi`](#OpenAi) | A model reached through an OpenAI-compatible chat completions API. |
-| [`OpenAiBuilder`](#OpenAiBuilder) | Builds an [`OpenAi`](#OpenAi) client. |
+| [`OpenAiBuilder`](#OpenAiBuilder) | Builds an [`OpenAi`](#OpenAi) or [`OpenAiResponses`](#OpenAiResponses) client. |
+| [`OpenAiResponses`](#OpenAiResponses) | An OpenAI model reached through the Responses API (`POST /responses`). |
 
 ## `OpenAi` { #OpenAi }
 
@@ -88,7 +95,7 @@ A builder for a client for `model`.
 
 <pre class="api-sig" tabindex="0"><code><b>pub</b> <b>struct</b> OpenAiBuilder { /* private fields */ }</code></pre>
 
-Builds an [`OpenAi`](#OpenAi) client.
+Builds an [`OpenAi`](#OpenAi) or [`OpenAiResponses`](#OpenAiResponses) client.
 
 **Methods**{ .api-part }
 
@@ -142,8 +149,82 @@ Uses a preconfigured HTTP client.
 
 <pre class="api-sig" tabindex="0"><code><b>pub</b> <b>fn</b> build(<b>self</b>) -&gt; <a href="../error/#Result">Result</a>&lt;<a href="#OpenAi">OpenAi</a>&gt;</code></pre>
 
-Builds the client. Fails if the model name is empty.
+Builds a client for the chat completions API. Fails if the model name
+is empty.
+
+### `build_responses` { #OpenAiBuilder.build_responses }
+
+<pre class="api-sig" tabindex="0"><code><b>pub</b> <b>fn</b> build_responses(<b>self</b>) -&gt; <a href="../error/#Result">Result</a>&lt;<a href="#OpenAiResponses">OpenAiResponses</a>&gt;</code></pre>
+
+Builds a client for the Responses API. Fails if the model name is
+empty.
 
 **Implements:** `Debug`
 
 [In rustdoc](https://obstinix.github.io/adk-rust/api/adkit/model/openai/struct.OpenAiBuilder.html){ .api-meta } [Source](https://github.com/obstinix/adk-rust/blob/main/src/model/openai.rs){ .api-meta }
+
+## `OpenAiResponses` { #OpenAiResponses }
+
+<pre class="api-sig" tabindex="0"><code><b>pub</b> <b>struct</b> OpenAiResponses { /* private fields */ }</code></pre>
+
+An OpenAI model reached through the Responses API
+(`POST /responses`).
+
+OpenAI's newer reasoning models call tools only through this API, and
+keep their reasoning between tool calls and turns. Use
+[`OpenAi`](#OpenAi) for servers that offer only chat completions.
+
+```rust
+use adkit::model::openai::{OpenAi, OpenAiResponses};
+
+// With OPENAI_API_KEY set:
+let gpt = OpenAiResponses::from_env("gpt-6.1-sol")?;
+// With the builder's options:
+let gpt = OpenAi::builder("gpt-6.1-sol")
+    .api_key("sk-...")
+    .build_responses()?;
+```
+
+**Conversation state**
+
+Requests are sent with `store: false`, so OpenAI keeps no conversation:
+the session does. Each reply's output items (encrypted reasoning, message
+ids and phases, tool calls) are kept in the `thought_signature` of the
+parts they become, and are sent back in order on the next request, as the
+API asks. Other model clients leave them out, so a session can change
+provider.
+
+**Mapping**
+
+- The system instruction becomes `instructions`; function calls and
+  responses become `function_call` and `function_call_output` items,
+  matched by `call_id`.
+- `thinking_level` sets `reasoning.effort`, and `include_thoughts` asks
+  for reasoning summaries, which arrive as thought parts. A thinking
+  budget is rejected.
+- Messages the model marks as `commentary` (progress notes before the
+  answer) arrive as thought parts too, so the reply's text is the answer.
+- A JSON response schema becomes `text.format`. It and tool schemas are
+  enforced (`strict`) when OpenAI's schema subset can express them
+  without changing their meaning, and are guidance otherwise.
+- Images and files are sent inline or by URL. Audio is rejected.
+- `top_k`, `seed` and `stop_sequences` are rejected: the API has no such
+  settings. Its other fields go in `extra_body`.
+
+An answer cut off by the token limit keeps its text and has the finish
+reason `MAX_TOKENS`; a refusal is reported with the error code `SAFETY`.
+
+Cloning is cheap and shares the HTTP connection pool.
+
+**Methods**{ .api-part }
+
+### `from_env` { #OpenAiResponses.from_env }
+
+<pre class="api-sig" tabindex="0"><code><b>pub</b> <b>fn</b> from_env(model: <b>impl</b> Into&lt;String&gt;) -&gt; <a href="../error/#Result">Result</a>&lt;<b>Self</b>&gt;</code></pre>
+
+A client for `model` that reads the key from `OPENAI_API_KEY` and, if
+set, the base URL from `OPENAI_BASE_URL`.
+
+**Implements:** [`Model`](model.md#Model), `Clone`, `Debug`
+
+[In rustdoc](https://obstinix.github.io/adk-rust/api/adkit/model/openai/struct.OpenAiResponses.html){ .api-meta } [Source](https://github.com/obstinix/adk-rust/blob/main/src/model/openai/responses.rs){ .api-meta }

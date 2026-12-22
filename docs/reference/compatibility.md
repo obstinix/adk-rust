@@ -31,7 +31,7 @@ ADK does not specify.
 | Artifacts, memory | Same | in-memory memory search without mixed-script splitting |
 | Compaction | Partial | sliding window only |
 | Gemini, Vertex AI | Adapted | REST client written for adkit |
-| OpenAI-compatible, Claude | Extension | ADK Python reaches these through LiteLLM |
+| OpenAI, compatible servers, Claude | Extension | ADK Python reaches these through LiteLLM |
 | MCP tools | Partial | tools only |
 | A2A | Partial | no push notifications |
 | Evaluation | Partial | the two deterministic metrics |
@@ -43,6 +43,58 @@ ADK does not specify.
 | Live (bidirectional audio) streaming | Missing | |
 | Code executors, Google Search grounding | Missing | |
 | Nested workflows as graph nodes, dynamic nodes | Missing | |
+
+## Model providers
+
+**Full** means implemented and covered by unit or mock-server tests that
+follow the provider's documentation. **Partial** means it works with the
+limit in the notes. **No** means adkit has no support for it.
+
+| Capability | Gemini, Vertex AI | OpenAI Responses | Chat completions | Claude |
+|---|---|---|---|---|
+| Text and streaming | Full | Full | Full | Full |
+| Function tools, parallel calls | Full | Full | Full | Full |
+| Forcing or limiting tool choice | Partial [^extra] | Partial [^extra] | Partial [^extra] | Partial [^extra] |
+| Structured output | Full | Full | Partial [^schema] | Full |
+| Reasoning level | Full | Full | Full | Full |
+| Reasoning summaries | Full | Full | Partial [^reasoning] | Full |
+| Reasoning kept between tool calls | Full | Full | No | Full |
+| Image and PDF input | Full | Full | Full | Full |
+| Audio input | Full | No | Full | No [^audio] |
+| Images in tool results | No | No | No | No |
+| Prompt caching | Partial [^cache] | Full [^auto] | Full [^auto] | Partial [^cache] |
+| Token counts, cached and reasoning included | Full | Full | Full | Full |
+| Retries, rate limits, typed errors | Full | Full | Full | Full [^sdk] |
+| Conversation state on the server | No | No | No | No |
+| The provider's built-in tools, citations | No | No | No | No |
+| Audio output, live audio, batches | No | No | No | No |
+
+[^extra]: Through the provider's own field in `extra_body`.
+[^schema]: The schema is sent, but not as `strict`, so the server may not enforce it.
+[^reasoning]: Read from `reasoning_content`, which OpenAI itself does not send.
+[^audio]: The Claude API takes no audio.
+[^cache]: Turned on through `extra_body`; adkit has no API to create or place caches.
+[^auto]: OpenAI caches on its own; adkit keeps the start of a conversation unchanged and reports the cached tokens.
+[^sdk]: Retries are those of Anthropic's SDK.
+
+### Tested against the real services
+
+Mock tests show that adkit follows the documentation, not that a service
+accepts what it sends. That is checked separately, by
+[`tests/live.rs`](https://github.com/obstinix/adk-rust/blob/main/tests/live.rs),
+which needs an API key:
+
+| Provider | A bad key is refused, and reported as such | Generation, streaming, tools, multi-turn, structured output |
+|---|---|---|
+| Gemini | Verified 2026-12-22 | **Not tested against the real service** |
+| Vertex AI | Verified 2026-12-22 | **Not tested against the real service** |
+| OpenAI, Responses | Verified 2026-12-22 | **Not tested against the real service** |
+| OpenAI, chat completions | Verified 2026-12-22 | **Not tested against the real service** |
+| Claude | Verified 2026-12-22 | **Not tested against the real service** |
+
+Compatible servers such as Ollama or vLLM have not been tested.
+[Testing with real providers](../testing/index.md#testing-with-real-providers)
+explains how to run the suite.
 
 ## Data formats
 
@@ -135,8 +187,7 @@ ADK does not specify.
   streaming; code executors; ADK's Google-service tools.
 - **Graph workflows:** nested workflows as nodes, dynamic nodes, node input
   and output schemas.
-- **Models:** context caching; OpenAI's Responses API, which some OpenAI models
-  need for tools.
+- **Models:** see [Model providers](#model-providers).
 - **MCP:** resources, prompts, sampling, elicitation, OAuth sign-in.
 - **Evaluation:** LLM-judged and rubric metrics, user simulation, repeated
   runs.
@@ -149,6 +200,9 @@ ADK does not specify.
   own `Session` and `EvalSet` models in CI.
 - A2A runs against ADK Python in both directions in CI.
 - ROUGE scores are compared with Python's `rouge-score` and NLTK.
+- Each model client runs the same agent loop against a mock server, with and
+  without streaming. The [live suite](#tested-against-the-real-services) runs
+  only with API keys.
 - The session conformance suite runs against in-memory, SQLite and
   PostgreSQL backends.
 
@@ -160,7 +214,7 @@ futures and streams, so they can be held as `Arc<dyn Trait>`:
 | Trait | Implemented by |
 |---|---|
 | `Agent` | `LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, `FnAgent`, `graph::Workflow`, `a2a::RemoteA2aAgent` |
-| `Model` | `Gemini`, `OpenAi`, `Claude`, `MockModel` |
+| `Model` | `Gemini`, `OpenAiResponses`, `OpenAi`, `Claude`, `MockModel` |
 | `Tool`, `Toolset` | `FunctionTool`, `AgentTool`, `ExitLoopTool`, artifact and memory tools, `McpToolset` |
 | `SessionService` | `InMemorySessionService`, `SqlSessionService` |
 | `ArtifactService`, `MemoryService` | in-memory services, `FileArtifactService` |

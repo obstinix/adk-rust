@@ -12,24 +12,31 @@
 //!   requires).
 //! - Thought parts that carry a signature are sent back as `thinking` blocks,
 //!   so thinking survives tool use; thought parts without one are dropped.
-//! - Images (JPEG, PNG, GIF, WebP) and PDFs in inline data are sent base64
-//!   encoded; other inline data and file URIs are rejected.
+//!   A `redacted_thinking` block becomes an empty thought part that is sent
+//!   back the same way.
+//! - Images (JPEG, PNG, GIF, WebP) and PDFs are sent base64 encoded, or by
+//!   URL for file data; other types are rejected.
 //! - `max_output_tokens` sets `max_tokens`, defaulting to 16 000 (64 000
 //!   when streaming); `stop_sequences` maps directly; a JSON response schema
-//!   becomes `output_config.format`; `include_thoughts` asks for adaptive
-//!   thinking with summarized thoughts.
-//! - `temperature`, `top_p`, `top_k`, `seed`, a thinking budget or level, and a JSON
+//!   becomes `output_config.format`, rewritten to the subset the API enforces
+//!   (the rest moves into descriptions); `thinking_level` sets
+//!   `output_config.effort`; `include_thoughts` asks for adaptive thinking
+//!   with summarized thoughts.
+//! - `temperature`, `top_p`, `top_k`, `seed`, a thinking budget, and a JSON
 //!   MIME type without a schema are rejected: current Claude models do not
-//!   accept them. Other API fields can be set through `extra_body`.
+//!   accept them.
+//! - Other API fields can be set through `extra_body`: `cache_control` turns
+//!   on prompt caching for the whole request, for example.
 //!
-//! Not supported yet: prompt caching controls, citations, server tools, and
-//! `redacted_thinking` blocks (dropped from responses).
+//! Not supported yet: cache breakpoints on single blocks, citations and
+//! server tools.
 
 use std::sync::Arc;
 
 use anthropic::types::messages::{
     Base64ImageSourceMediaType, ContentBlock, ContentBlockParam, DocumentBlockParam,
-    ImageBlockParam, JsonOutputFormat, Message, MessageCreateParams, MessageParam, OutputConfig,
+    DocumentBlockParamSource, EffortLevel, ImageBlockParam, JsonOutputFormat, Message,
+    MessageCreateParams, MessageParam, OutputConfig, RedactedThinkingBlockParam, StopDetails,
     StopReason, ThinkingBlockParam, ThinkingConfigAdaptive, ThinkingDisplayMode, Tool as SdkTool,
     ToolInputSchema, ToolResultBlockParam, ToolUseBlockParam,
 };
@@ -38,7 +45,9 @@ use futures::StreamExt;
 use futures::stream;
 use serde_json::{Map, Value, json};
 
-use super::{FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, UsageMetadata};
+use super::{
+    FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, UsageMetadata, state,
+};
 use crate::types::{Content, FunctionCall, Part, PartData, Role};
 use crate::{Error, Result};
 
@@ -174,11 +183,24 @@ fn call_error(e: CallError) -> Error {
     }
 }
 
+/// The HTTP status the API uses for an error that arrived inside a stream.
+fn status_of(error_type: Option<&str>) -> u16 {
+    match error_type {
+        Some("overloaded_error") => 529,
+        Some("rate_limit_error") => 429,
+        Some("timeout_error") => 504,
+        Some("api_error") | None => 500,
+        Some("authentication_error") => 401,
+        Some("permission_error") => 403,
+        Some(_) => 400,
+    }
+}
+
 fn stream_error(e: StreamError) -> Error {
     match e {
         StreamError::Event(event) => Error::Api {
             provider: PROVIDER,
-            status: 200,
+            status: status_of(event.error_type().map(|t| t.as_str())),
             code: event.error_type().map(|t| t.as_str().to_owned()),
             message: event
                 .message()
@@ -207,11 +229,9 @@ fn request_params(default_model: &str, req: &LlmRequest) -> Result<MessageCreate
     }
     if c.thinking_config
         .as_ref()
-        .is_some_and(|t| t.thinking_budget.is_some() || t.thinking_level.is_some())
+        .is_some_and(|t| t.thinking_budget.is_some())
     {
-        return Err(unsupported(
-            "a thinking budget or level (use include_thoughts, or output_config.effort in extra_body)",
-        ));
+        return Err(unsupported("a thinking budget (use thinking_level)"));
     }
     if c.response_json_schema.is_none()
         && c.response_mime_type.as_deref() == Some("application/json")
@@ -245,9 +265,21 @@ fn request_params(default_model: &str, req: &LlmRequest) -> Result<MessageCreate
     for stop in &c.stop_sequences {
         params = params.add_stop_sequence(stop.clone());
     }
-    if let Some(schema) = &c.response_json_schema {
-        params =
-            params.output_config(OutputConfig::new().format(JsonOutputFormat::new(schema.clone())));
+    let effort = c
+        .thinking_config
+        .as_ref()
+        .and_then(|t| t.thinking_level.as_deref());
+    if effort.is_some() || c.response_json_schema.is_some() {
+        let mut output = OutputConfig::new();
+        if let Some(level) = effort {
+            output = output.effort(EffortLevel::from_raw(level.to_ascii_lowercase()));
+        }
+        if let Some(schema) = &c.response_json_schema {
+            // The API refuses open objects and keywords it cannot enforce.
+            let schema = anthropic::json_schema::transform(schema.clone());
+            output = output.format(JsonOutputFormat::new(schema));
+        }
+        params = params.output_config(output);
     }
     if c.thinking_config.as_ref().and_then(|t| t.include_thoughts) == Some(true) {
         params =
@@ -298,6 +330,10 @@ fn assistant_blocks(content: &Content) -> Vec<ContentBlockParam> {
     let mut blocks = Vec::new();
     for part in &content.parts {
         match &part.data {
+            PartData::Text(_) if part.thought && state::is(part, state::OPENAI) => {}
+            PartData::Text(_) if state::is(part, state::CLAUDE) => {
+                blocks.extend(redacted_thinking(part));
+            }
             PartData::Text(t) if part.thought => {
                 // Only signed thinking can be sent back.
                 if let Some(sig) = part.thought_signature.as_ref() {
@@ -324,6 +360,18 @@ fn assistant_blocks(content: &Content) -> Vec<ContentBlockParam> {
         }
     }
     blocks
+}
+
+/// How a `redacted_thinking` block is kept in a part's signature.
+fn redacted_state(data: &str) -> Vec<u8> {
+    let state = json!({"anthropic": {"redacted_thinking": data}});
+    state.to_string().into_bytes()
+}
+
+fn redacted_thinking(part: &Part) -> Option<ContentBlockParam> {
+    let state: Value = serde_json::from_slice(part.thought_signature.as_deref()?).ok()?;
+    let data = state["anthropic"]["redacted_thinking"].as_str()?;
+    Some(RedactedThinkingBlockParam::new(data).into())
 }
 
 /// A user content's tool results and its other blocks.
@@ -361,6 +409,25 @@ fn user_blocks(content: &Content) -> Result<(Vec<ContentBlockParam>, Vec<Content
                 };
                 blocks.push(block);
             }
+            PartData::FileData(file) => {
+                let url = file.file_uri.as_str();
+                let mime = file.mime_type.as_deref().unwrap_or("image/");
+                blocks.push(
+                    if !url.starts_with("https://") && !url.starts_with("http://") {
+                        return Err(Error::InvalidArgument(format!(
+                            "Claude can only fetch files from a web URL, not {url:?}"
+                        )));
+                    } else if mime == "application/pdf" {
+                        DocumentBlockParam::new(DocumentBlockParamSource::url(url)).into()
+                    } else if mime.starts_with("image/") {
+                        ImageBlockParam::from_url(url).into()
+                    } else {
+                        return Err(Error::InvalidArgument(format!(
+                            "Claude cannot take a file of type {mime:?}"
+                        )));
+                    },
+                );
+            }
             other => {
                 return Err(Error::InvalidArgument(format!(
                     "Claude cannot take this part: {other:?}"
@@ -391,22 +458,31 @@ fn convert(m: &Message) -> LlmResponse {
     let cache_read = usage.cache_read_input_tokens.unwrap_or(0);
     let prompt = usage.input_tokens + cache_read + usage.cache_creation_input_tokens.unwrap_or(0);
     let to_u32 = |n: i64| u32::try_from(n.max(0)).ok();
+    let thinking = usage
+        .output_tokens_details
+        .as_ref()
+        .map_or(0, |d| d.thinking_tokens);
     let mut out = LlmResponse {
         turn_complete: true,
         finish_reason: finish.clone(),
         usage_metadata: Some(UsageMetadata {
             prompt_token_count: to_u32(prompt),
-            candidates_token_count: to_u32(usage.output_tokens),
+            candidates_token_count: to_u32(usage.output_tokens - thinking),
+            thoughts_token_count: to_u32(thinking).filter(|n| *n > 0),
             cached_content_token_count: usage.cache_read_input_tokens.and_then(to_u32),
             total_token_count: to_u32(prompt + usage.output_tokens),
-            ..Default::default()
         }),
         model_version: Some(m.model.as_str().to_owned()),
         ..Default::default()
     };
     if m.stop_reason == Some(StopReason::Refusal) {
         out.error_code = Some(FinishReason::SAFETY.into());
-        out.error_message = Some("Claude declined the request".into());
+        let explanation = match &m.stop_details {
+            Some(StopDetails::Refusal(r)) => r.explanation.clone(),
+            _ => None,
+        };
+        out.error_message =
+            Some(explanation.unwrap_or_else(|| "Claude declined the request".into()));
         return out;
     }
     let mut parts = Vec::new();
@@ -419,6 +495,12 @@ fn convert(m: &Message) -> LlmResponse {
                 if !t.signature.is_empty() {
                     p.thought_signature = Some(t.signature.clone().into_bytes());
                 }
+                parts.push(p);
+            }
+            ContentBlock::RedactedThinking(t) => {
+                let mut p = Part::text("");
+                p.thought = true;
+                p.thought_signature = Some(redacted_state(&t.data));
                 parts.push(p);
             }
             ContentBlock::ToolUse(t) => {
@@ -499,7 +581,14 @@ mod tests {
         .with_tool(FunctionDeclaration::new("get_weather", "weather"))
         .with_config(GenerateConfig::default().max_output_tokens(512));
         req.config.stop_sequences = vec!["END".into()];
-        req.config.response_json_schema = Some(json!({"type": "object"}));
+        req.config.response_json_schema =
+            Some(json!({"type": "object", "properties": {"n": {"type": "integer", "minimum": 0}}}));
+        req.config.thinking_config = Some(crate::model::ThinkingConfig {
+            thinking_level: Some("HIGH".into()),
+            ..Default::default()
+        });
+        req.extra_body
+            .insert("cache_control".into(), json!({"type": "ephemeral"}));
         req.extra_body
             .insert("metadata".into(), json!({"user_id": "u1"}));
         assert_eq!(
@@ -522,7 +611,10 @@ mod tests {
                 "tools": [{"name": "get_weather", "description": "weather",
                            "input_schema": {"type": "object", "properties": {}}}],
                 "stop_sequences": ["END"],
-                "output_config": {"format": {"type": "json_schema", "schema": {"type": "object"}}},
+                "output_config": {"effort": "high", "format": {"type": "json_schema", "schema": {
+                    "type": "object", "properties": {"n": {"type": "integer", "description": "{minimum: 0}"}},
+                    "additionalProperties": false}}},
+                "cache_control": {"type": "ephemeral"},
                 "metadata": {"user_id": "u1"}
             })
         );
@@ -556,6 +648,51 @@ mod tests {
             )],
         )]);
         assert_eq!(body(&req)["messages"][0]["content"][0]["is_error"], true);
+    }
+
+    #[test]
+    fn files_are_fetched_by_url() {
+        let file = |uri: &str, mime: Option<&str>| {
+            LlmRequest::new([Content::new(
+                Role::User,
+                [Part::new(PartData::FileData(crate::types::FileData {
+                    file_uri: uri.into(),
+                    mime_type: mime.map(Into::into),
+                    display_name: None,
+                }))],
+            )])
+        };
+        let block = |req| body(&req)["messages"][0]["content"][0].clone();
+        assert_eq!(
+            block(file("https://x.test/a.png", None)),
+            json!({"type": "image", "source": {"type": "url", "url": "https://x.test/a.png"}})
+        );
+        assert_eq!(
+            block(file("https://x.test/a.pdf", Some("application/pdf"))),
+            json!({"type": "document", "source": {"type": "url", "url": "https://x.test/a.pdf"}})
+        );
+        for refused in [
+            file("gs://bucket/a.png", None),
+            file("https://x.test/a.mp4", Some("video/mp4")),
+        ] {
+            assert!(request_params("m", &refused).is_err());
+        }
+    }
+
+    #[test]
+    fn errors_inside_a_stream_get_the_status_of_a_refused_request() {
+        let transient = |code| {
+            Error::Api {
+                provider: PROVIDER,
+                status: status_of(code),
+                code: code.map(Into::into),
+                message: String::new(),
+            }
+            .is_transient()
+        };
+        assert!(transient(Some("overloaded_error")));
+        assert!(transient(Some("api_error")));
+        assert!(!transient(Some("invalid_request_error")));
     }
 
     #[test]

@@ -11,6 +11,16 @@
 /// A specialized [`Result`](std::result::Result) for `adkit` operations.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// OpenAI's error codes for an account that must pay or raise a limit first.
+const OUT_OF_CREDIT: [&str; 6] = [
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "billing_hard_limit_reached",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+];
+
 /// Errors returned by `adkit`.
 ///
 /// The enum is `#[non_exhaustive]`: new variants are added as new subsystems
@@ -163,7 +173,8 @@ impl Error {
     /// Whether the same request may succeed later: the provider was
     /// overloaded or failed (HTTP 408, 429, 500, 502, 503, 504 or 529), the
     /// connection broke, or time ran out. A [`Node`](Error::Node) error is
-    /// transient when its cause is.
+    /// transient when its cause is. An OpenAI account that is out of credit
+    /// or over a spend limit also answers 429, which is not transient.
     ///
     /// ```
     /// use adkit::Error;
@@ -174,6 +185,10 @@ impl Error {
     /// ```
     pub fn is_transient(&self) -> bool {
         match self {
+            // Out of credit or over a spend limit: 429, but waiting won't help.
+            Error::Api {
+                code: Some(code), ..
+            } if OUT_OF_CREDIT.contains(&code.as_str()) => false,
             Error::Api { status, .. } => {
                 matches!(status, 408 | 429 | 500 | 502 | 503 | 504 | 529)
             }

@@ -24,6 +24,16 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
 - Retries in the Gemini and OpenAI-compatible clients (`.retry(policy)`), which
   honor the provider's `retry-after`; a 10 s connect timeout;
   `Error::is_transient`; `RetryPolicy::none`.
+- `model::openai::OpenAiResponses`: OpenAI's Responses API, with tools,
+  reasoning that is kept between tool calls and turns, reasoning summaries,
+  structured output, streaming, images and files. Build it with
+  `OpenAiResponses::from_env` or `OpenAiBuilder::build_responses`.
+- `thinking_level` sets the effort of Claude (`output_config.effort`) and of
+  chat completions servers (`reasoning_effort`); both used to reject it.
+- Claude: images and PDFs by URL, redacted thinking, thinking token counts,
+  and the explanation of a refusal.
+- `tests/live.rs`: a test suite against the real provider APIs, and a workflow
+  that runs it where keys are set.
 - `ThinkingConfig::thinking_level`, which Gemini 3 models use instead of a
   budget.
 - The core builds for `wasm32-unknown-unknown` and runs in a browser.
@@ -41,6 +51,12 @@ in the [reference](https://obstinix.github.io/adk-rust/reference/).
 
 ### Fixed
 
+- Claude refused most response schemas, `output_schema` included: they are now
+  rewritten to the subset of JSON Schema its API accepts.
+- An OpenAI account that is out of credit or over a spend limit is no longer
+  retried, and `Error::is_transient` is false for it.
+- An overload or rate limit that Claude reports inside a stream has its real
+  HTTP status, so `Error::is_transient` is true for it.
 - The OpenAI client sends `max_output_tokens` to OpenAI as
   `max_completion_tokens`; its reasoning models reject `max_tokens`. Other
   servers still get `max_tokens`.

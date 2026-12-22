@@ -24,10 +24,10 @@ use super::http::{Http, Secret, StreamHandler, body_excerpt, read_limited, sse_s
 use super::sse::DEFAULT_MAX_EVENT_BYTES;
 use super::{
     FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, StreamAggregator,
-    UsageMetadata,
+    UsageMetadata, state,
 };
 use crate::retry::RetryPolicy;
-use crate::types::{Content, PartData, null_as_default};
+use crate::types::{Content, Part, PartData, null_as_default};
 use crate::{Error, Result};
 
 const PROVIDER: &str = "gemini";
@@ -441,11 +441,17 @@ fn api_error(status: u16, body: &[u8]) -> Error {
     }
 }
 
-/// `content` without the function call ids adkit made up. Gemini pairs calls
-/// and responses by position when it gave no id itself.
-fn without_generated_ids(content: &Content) -> Content {
+/// `content` without the function call ids adkit made up, since Gemini pairs
+/// calls and responses by position when it gave no id itself, and without
+/// state that belongs to another provider.
+fn own_content(content: &Content) -> Content {
+    let foreign = |p: &Part| state::is(p, state::OPENAI) || state::is(p, state::CLAUDE);
     let mut content = content.clone();
+    content.parts.retain(|p| !(p.thought && foreign(p)));
     for part in &mut content.parts {
+        if foreign(part) {
+            part.thought_signature = None;
+        }
         let id = match &mut part.data {
             PartData::FunctionCall(c) => &mut c.id,
             PartData::FunctionResponse(r) => &mut r.id,
@@ -464,7 +470,7 @@ fn without_generated_ids(content: &Content) -> Content {
 /// The JSON body of a `generateContent` request.
 fn request_body(req: &LlmRequest) -> Result<Value> {
     let mut body = Map::new();
-    let contents: Vec<Content> = req.contents.iter().map(without_generated_ids).collect();
+    let contents: Vec<Content> = req.contents.iter().map(own_content).collect();
     body.insert("contents".into(), serde_json::to_value(contents)?);
     if let Some(si) = &req.system_instruction {
         body.insert("systemInstruction".into(), serde_json::to_value(si)?);
@@ -626,6 +632,30 @@ mod tests {
         let parts = &body["contents"][0]["parts"];
         assert_eq!(parts[0]["functionCall"].get("id"), None);
         assert_eq!(parts[1]["functionCall"]["id"], "g-1");
+    }
+
+    #[test]
+    fn state_of_other_providers_is_left_out() {
+        use crate::types::{FunctionCall, JsonObject, Role};
+        let signed = |mut part: Part, thought, signature: &[u8]| {
+            part.thought = thought;
+            part.thought_signature = Some(signature.to_vec());
+            part
+        };
+        let call = || Part::function_call(FunctionCall::new("f", JsonObject::new()));
+        let request = LlmRequest::new([Content::new(
+            Role::Model,
+            [
+                signed(Part::text("x"), true, b"{\"openai\":{}}"),
+                signed(Part::text(""), true, b"{\"anthropic\":{}}"),
+                signed(call(), false, b"{\"openai\":{}}"),
+                signed(call(), false, b"gemini"),
+            ],
+        )]);
+        let parts = &request_body(&request).unwrap()["contents"][0]["parts"];
+        assert_eq!(parts.as_array().unwrap().len(), 2);
+        assert_eq!(parts[0].get("thoughtSignature"), None);
+        assert_ne!(parts[1].get("thoughtSignature"), None);
     }
 
     #[test]

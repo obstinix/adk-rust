@@ -35,7 +35,7 @@ hide:
 </div>
 <article class="part" data-pose="message"><h3 data-decrypt>Message</h3><p>A turn starts with a message and comes back as a Rust stream of events. Drop the stream and the turn is cancelled.</p><a href="runtime/streaming/">Streaming and cancellation</a></article>
 <article class="part" data-pose="runner"><h3 data-decrypt>Runner</h3><p>Takes each event from the agent and stores it. Only then does the agent go on. One turn at a time runs in a session.</p><a href="runtime/">The runner</a></article>
-<article class="part" data-pose="model"><h3 data-decrypt>Model</h3><p>Gemini, Vertex AI, OpenAI-compatible servers or Claude. Or your own type: anything that implements <code>Model</code> fits the socket.</p><a href="models/">Models</a></article>
+<article class="part" data-pose="model"><h3 data-decrypt>Model</h3><p>Gemini, Vertex AI, OpenAI, compatible servers or Claude. Or your own type: anything that implements <code>Model</code> fits the socket.</p><a href="models/">Models</a></article>
 <article class="part" data-pose="tools"><h3 data-decrypt>Tools</h3><p>Async Rust functions. Their argument types become the schema the model sees, and bad arguments never reach your code.</p><a href="tools/">Tools</a></article>
 <article class="part" data-pose="approval"><h3 data-decrypt>Approval</h3><p>A tool can ask a person before it runs. The question is stored like any other event, so the answer can come an hour later.</p><a href="tools/confirmation/">Approval and long-running tools</a></article>
 <article class="part" data-pose="event"><h3 data-decrypt>Event</h3><p>A message, a call, a result, a reply. Each carries the state it changes, and both are stored together or not at all.</p><a href="get-started/concepts/">Key concepts</a></article>
@@ -121,7 +121,7 @@ hide:
 <li data-lines="6-15"><a href="tools/function-tools/">Tools are functions.</a> Their argument types become the schema the model sees, and bad arguments never reach your code.</li>
 <li data-lines="23-23"><a href="sessions/state/">State travels with the event.</a> It is stored together with the tool’s result, or not at all.</li>
 <li data-lines="37-37"><a href="tools/confirmation/">Ask first, when it matters.</a> Refunds over 50 euros wait for you.</li>
-<li data-lines="40-40"><a href="models/">Any model.</a> Gemini, OpenAI-compatible servers, Claude, or your own <code>Model</code>, like the script behind this page.</li>
+<li data-lines="40-40"><a href="models/">Any model.</a> Gemini, OpenAI, compatible servers, Claude, or your own <code>Model</code>, like the script behind this page.</li>
 </ul>
 </div>
 <div class="agent__code" markdown>

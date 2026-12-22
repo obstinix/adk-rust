@@ -30,7 +30,8 @@ gemini = ["dep:reqwest", "dep:bytes"]
 # Vertex AI sign-in for Gemini through Application Default Credentials
 # (google-cloud-auth). Needs Rust 1.93.
 vertex = ["gemini", "dep:google-cloud-auth"]
-# OpenAI-compatible chat completions client (OpenAI, Ollama, vLLM, ...).
+# OpenAI: the Responses API, and chat completions for compatible servers
+# (Ollama, vLLM, OpenRouter, ...).
 openai = ["dep:reqwest", "dep:bytes"]
 # Claude models through Anthropic's official Rust SDK. Needs Rust 1.94.1.
 anthropic = ["dep:anthropic"]

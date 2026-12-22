@@ -9,7 +9,8 @@ trait.
 |---|---|---|---|
 | `Gemini` | `gemini` (default) | the Gemini API with an API key | [Gemini](gemini.md) |
 | `Gemini` | `vertex` | Gemini on Vertex AI with Google credentials | [Gemini](gemini.md#vertex-ai) |
-| `model::openai::OpenAi` | `openai` | OpenAI and compatible servers (Ollama, vLLM, OpenRouter, ...) | [OpenAI-compatible](openai.md) |
+| `model::openai::OpenAiResponses` | `openai` | OpenAI's models, through the Responses API | [OpenAI](openai.md) |
+| `model::openai::OpenAi` | `openai` | chat completions servers (Ollama, vLLM, OpenRouter, ...) | [Compatible servers](openai.md#compatible-servers) |
 | `model::anthropic::Claude` | `anthropic` | the Claude API, through Anthropic's Rust SDK | [Claude](claude.md) |
 | `testing::MockModel` | `testing` | scripted responses, for tests | [Testing](../testing/index.md) |
 | your type | none | anything | [Custom models](custom.md) |
@@ -20,13 +21,15 @@ Agents depend only on the trait, so changing the provider changes one line:
 
 ```rust
 let agent = LlmAgent::builder("assistant")
-    .model(OpenAi::from_env("gpt-6-luna")?)   // or Gemini::from_env(...), Claude::from_env(...)
+    .model(OpenAiResponses::from_env("gpt-6-luna")?)   // or Gemini::from_env(...), Claude::from_env(...)
     .instruction("Answer briefly.")
     .build()?;
 ```
 
 Each agent has its own model, so one system can mix providers: a cheap model
-for routing, a stronger one for the hard step.
+for routing, a stronger one for the hard step. What each client supports, and
+how far it has been tested, is in the
+[provider matrix](../reference/compatibility.md#model-providers).
 
 ## Generation settings
 
@@ -34,15 +37,17 @@ for routing, a stronger one for the hard step.
 what its API supports and **rejects** what it cannot honor, rather than
 dropping it silently:
 
-| Setting | Gemini | OpenAI-compatible | Claude |
-|---|---|---|---|
-| `temperature`, `top_p` | sent; Gemini 3 models ignore or refuse them | sent; OpenAI's reasoning models refuse them | rejected (current models refuse them) |
-| `top_k` | sent; Gemini 3 models ignore or refuse it | sent as `top_k` | rejected |
-| `max_output_tokens` | yes | `max_completion_tokens` for OpenAI, `max_tokens` for other servers | `max_tokens` (default 16 000, 64 000 streaming) |
-| `stop_sequences` | yes | yes | yes |
-| `seed` | yes | yes | rejected |
-| `response_json_schema` | yes | `response_format` | `output_config.format` |
-| `thinking_config` | `thinking_level` (Gemini 3), `thinking_budget` (older), `include_thoughts` | rejected; use the server's own field | `include_thoughts` only |
+| Setting | Gemini | OpenAI Responses | Chat completions | Claude |
+|---|---|---|---|---|
+| `temperature`, `top_p` | sent; Gemini 3 models ignore or refuse them | sent; reasoning models refuse them | sent; OpenAI's reasoning models refuse them | rejected |
+| `top_k` | sent; Gemini 3 models ignore or refuse it | rejected | sent as `top_k` | rejected |
+| `max_output_tokens` | yes | yes | `max_completion_tokens` for OpenAI, `max_tokens` for other servers | `max_tokens` (default 16 000, 64 000 streaming) |
+| `stop_sequences` | yes | rejected | yes | yes |
+| `seed` | yes | rejected | yes | rejected |
+| `response_json_schema` | yes | `text.format` | `response_format`, as guidance | `output_config.format` |
+| `thinking_level` | `thinkingLevel` (Gemini 3 and later) | `reasoning.effort` | `reasoning_effort` | `output_config.effort` |
+| `include_thoughts` | yes | reasoning summaries | rejected | summarized thinking |
+| `thinking_budget` | older models | rejected | rejected | rejected |
 
 Set them on the agent. This one answers in JSON of a fixed shape:
 
@@ -76,7 +81,8 @@ then one complete response. See [Streaming](../runtime/streaming.md).
 A request that fails in passing (HTTP 408, 429, 500, 502, 503, 504 or 529, or a
 broken connection) is sent again, up to three times in all, after about 0.5 and
 1 second. When the provider says how long to wait, adkit waits that long, or
-gives up at once if it is more than 30 seconds. A response that has begun to
+gives up at once if it is more than 30 seconds. An OpenAI account that is out of
+credit or over a spend limit is reported at once. A response that has begun to
 stream is never requested again, so no text appears twice.
 
 `.retry(RetryPolicy)` on the Gemini and OpenAI builders changes this, and

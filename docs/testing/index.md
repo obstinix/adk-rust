@@ -47,6 +47,25 @@ fails the turn. `requests()` returns every request received, and
 runner makes timestamps and ids deterministic, so a whole event log can be
 compared with a stored snapshot.
 
+## Testing with real providers
+
+adkit's own suite against the real APIs is
+[`tests/live.rs`](https://github.com/obstinix/adk-rust/blob/main/tests/live.rs):
+a refused key, generation, streaming, tool calls through the agent loop, a
+second turn, and structured output. Its tests are ignored unless you ask for
+them, and each run costs a little:
+
+```sh
+git clone https://github.com/obstinix/adk-rust && cd adk-rust
+GEMINI_API_KEY=...    cargo test --test live gemini:: -- --ignored
+OPENAI_API_KEY=...    cargo test --test live --features openai openai -- --ignored
+ANTHROPIC_API_KEY=... cargo test --test live --features anthropic claude -- --ignored
+```
+
+On GitHub, the **Live providers** workflow runs the same tests once a week and
+by hand, for each key that is set as a secret of the `live-apis` environment.
+Pushes and pull requests never use a key.
+
 ## Evaluating with a real model
 
 Unit tests with `MockModel` check the code around the model. To check the

@@ -93,12 +93,18 @@ scripted model that needs no API key.
 | LLM agents: instructions from state, function tools, callbacks, structured output | [LLM agents](https://obstinix.github.io/adk-rust/agents/llm-agents/) |
 | Sequential, parallel and loop workflows; transfer; agents as tools | [Multi-agent systems](https://obstinix.github.io/adk-rust/agents/multi-agent/) |
 | Graph workflows (ADK 2.0): routes, joins, retries, timeouts, human input | [Graph workflows](https://obstinix.github.io/adk-rust/graphs/) |
-| Gemini (API key or Vertex AI), OpenAI-compatible APIs, Claude | [Models](https://obstinix.github.io/adk-rust/models/) |
+| Gemini (API key or Vertex AI), OpenAI (Responses API), chat completions servers, Claude | [Models](https://obstinix.github.io/adk-rust/models/) |
 | MCP tools over stdio or HTTP | [MCP tools](https://obstinix.github.io/adk-rust/tools/mcp/) |
 | Sessions in memory, SQLite or PostgreSQL; artifacts; memory; compaction | [Sessions and state](https://obstinix.github.io/adk-rust/sessions/) |
 | Streaming, cancellation, plugins, tracing and OTLP export | [Runtime](https://obstinix.github.io/adk-rust/runtime/) |
 | The A2A protocol, interoperable with ADK Python | [A2A](https://obstinix.github.io/adk-rust/integrations/a2a/) |
 | A scripted mock model; ADK eval sets and metrics | [Testing](https://obstinix.github.io/adk-rust/testing/) |
+
+Agents depend only on the `Model` trait, so one system can mix providers, and
+a session can move from one to another. The
+[provider matrix](https://obstinix.github.io/adk-rust/reference/compatibility/#model-providers)
+says what each client supports and what has been checked against the real
+services.
 
 What adkit does not have yet, and every place it differs from the official
 SDKs, is listed under

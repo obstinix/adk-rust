@@ -39,7 +39,7 @@ adkit = { git = "https://github.com/obstinix/adk-rust", features = ["openai", "m
 |---|---|---|
 | `gemini` (default) | `model::Gemini`, the Gemini API client | 1.85 |
 | `vertex` | Gemini on Vertex AI with Application Default Credentials | 1.93 |
-| `openai` | `model::openai::OpenAi` for OpenAI-compatible APIs | 1.85 |
+| `openai` | `model::openai`: OpenAI (Responses API) and compatible servers | 1.85 |
 | `anthropic` | `model::anthropic::Claude`, through Anthropic's Rust SDK | 1.94.1 |
 | `mcp` | `mcp::McpToolset`, through the official `rmcp` SDK | 1.88 |
 | `sqlite`, `postgres` | `session::SqlSessionService` | 1.94 |

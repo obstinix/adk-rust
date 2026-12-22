@@ -1,0 +1,70 @@
+# Tests against the real provider APIs. Runs by hand and once a week, never on
+# a push or a pull request, so ordinary CI needs no key and costs nothing.
+#
+# A provider is tested when its secret is set in the `live-apis` environment
+# (Settings > Environments): GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY.
+# Without the secret its steps are skipped, and the job's summary says that
+# nothing was verified.
+name: Live providers
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-providers
+
+jobs:
+  live:
+    if: github.repository == 'obstinix/adk-rust' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: Gemini
+            secret: GEMINI_API_KEY
+            args: "--features gemini gemini::"
+          - provider: OpenAI
+            secret: OPENAI_API_KEY
+            args: "--features openai openai"
+          - provider: Claude
+            secret: ANTHROPIC_API_KEY
+            args: "--features anthropic claude"
+    name: ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    environment: live-apis
+    timeout-minutes: 20
+    steps:
+      - id: key
+        name: Look for the key
+        env:
+          KEY: ${{ secrets[matrix.secret] }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "**${{ matrix.provider }}: not tested.** \`${{ matrix.secret }}\` is not set, so nothing was verified." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::${{ matrix.provider }} was not tested: ${{ matrix.secret }} is not set"
+          fi
+      - if: steps.key.outputs.found == 'true'
+        uses: actions/checkout@v5
+      - if: steps.key.outputs.found == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.key.outputs.found == 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.key.outputs.found == 'true'
+        name: Build without the key
+        run: cargo test --no-default-features --test live --no-run ${{ matrix.args }}
+      - if: steps.key.outputs.found == 'true'
+        name: Test against the real API
+        env:
+          KEY: ${{ secrets[matrix.secret] }}
+        run: |
+          export "${{ matrix.secret }}=$KEY"
+          cargo test --no-default-features --test live ${{ matrix.args }} -- --ignored --test-threads=2
+          echo "**${{ matrix.provider }}: verified** against the real API." >> "$GITHUB_STEP_SUMMARY"

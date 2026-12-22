@@ -76,7 +76,7 @@ The model's default name, e.g. `"gemini-3.8-flash"`.
 Sends `req` and returns the response stream. No work happens until the
 stream is polled.
 
-**Implemented by:** [`Claude`](model-anthropic.md#Claude), [`Gemini`](model-gemini.md#Gemini), [`MockModel`](testing.md#MockModel), [`OpenAi`](model-openai.md#OpenAi)
+**Implemented by:** [`Claude`](model-anthropic.md#Claude), [`Gemini`](model-gemini.md#Gemini), [`MockModel`](testing.md#MockModel), [`OpenAiResponses`](model-openai.md#OpenAiResponses), [`OpenAi`](model-openai.md#OpenAi)
 
 [In rustdoc](https://obstinix.github.io/adk-rust/api/adkit/model/trait.Model.html){ .api-meta } [Source](https://github.com/obstinix/adk-rust/blob/main/src/model/mod.rs){ .api-meta }
 

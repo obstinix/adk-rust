@@ -34,7 +34,7 @@ GUIDES = {
     "tool": [("Tools", "tools/index.md"), ("Function tools", "tools/function-tools.md"), ("Approval and long-running tools", "tools/confirmation.md"), ("Built-in tools", "tools/built-in-tools.md")],
     "model": [("Models", "models/index.md"), ("Custom models", "models/custom.md")],
     "model::gemini": [("Gemini and Vertex AI", "models/gemini.md")],
-    "model::openai": [("OpenAI-compatible APIs", "models/openai.md")],
+    "model::openai": [("OpenAI and compatible APIs", "models/openai.md")],
     "model::anthropic": [("Claude", "models/claude.md")],
     "graph": [("Graph workflows", "graphs/index.md"), ("Routing", "graphs/routing.md"), ("Fan-out and joins", "graphs/fan-out-and-joins.md"), ("Retries and timeouts", "graphs/retries-and-timeouts.md"), ("Human input", "graphs/human-input.md")],
     "artifact": [("Artifacts", "sessions/artifacts.md")],

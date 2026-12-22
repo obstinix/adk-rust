@@ -24,7 +24,7 @@ the source, is in [rustdoc](https://obstinix.github.io/adk-rust/api/adkit/).
 | [`tool`](tool.md) | Tools: functions an LLM agent lets the model call. |  |
 | [`model`](model.md) | The model layer: the [`Model`](model.md#Model) trait and its request and response types. |  |
 | [`model::gemini`](model-gemini.md) | A [`Model`](model.md#Model) for Gemini, through the Gemini Developer API (API key) or Vertex AI (OAuth access tokens). | `gemini` |
-| [`model::openai`](model-openai.md) | A [`Model`](model.md#Model) for OpenAI-compatible chat completions APIs (feature `openai`). | `openai` |
+| [`model::openai`](model-openai.md) | Models behind OpenAI's APIs (feature `openai`). | `openai` |
 | [`model::anthropic`](model-anthropic.md) | A [`Model`](model.md#Model) for Claude, through Anthropic's official Rust SDK (feature `anthropic`, which needs Rust 1.94.1). | `anthropic` |
 | [`graph`](graph.md) | Graph workflows (ADK 2.0): nodes connected by edges, with routing, joins, retries and human-in-the-loop pauses. |  |
 | [`artifact`](artifact.md) | Artifacts: named, versioned binary or text files attached to a session or a user. |  |
@@ -136,6 +136,7 @@ the source, is in [rustdoc](https://obstinix.github.io/adk-rust/api/adkit/).
 | [`NodeOutput`](graph.md#NodeOutput) | struct | [`graph`](graph.md) |
 | [`OpenAi`](model-openai.md#OpenAi) | struct | [`model::openai`](model-openai.md) |
 | [`OpenAiBuilder`](model-openai.md#OpenAiBuilder) | struct | [`model::openai`](model-openai.md) |
+| [`OpenAiResponses`](model-openai.md#OpenAiResponses) | struct | [`model::openai`](model-openai.md) |
 | [`otlp_tracer_provider`](telemetry-otel.md#otlp_tracer_provider) | function | [`telemetry::otel`](telemetry-otel.md) |
 | [`ParallelAgent`](agent.md#ParallelAgent) | struct | [`agent`](agent.md) |
 | [`ParallelAgentBuilder`](agent.md#ParallelAgentBuilder) | struct | [`agent`](agent.md) |

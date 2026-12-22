@@ -1,7 +1,12 @@
-//! A [`Model`] for OpenAI-compatible chat completions APIs (feature
-//! `openai`).
+//! Models behind OpenAI's APIs (feature `openai`).
 //!
-//! One client covers OpenAI and the many servers that copy its
+//! - [`OpenAiResponses`] calls OpenAI's own models through the Responses API.
+//! - [`OpenAi`] calls the chat completions API that OpenAI shares with many
+//!   other servers.
+//!
+//! # Chat completions
+//!
+//! [`OpenAi`] covers OpenAI and the many servers that copy its
 //! `POST /chat/completions` API: Ollama, vLLM, LM Studio, llama.cpp,
 //! OpenRouter, Groq, Together and others. Point [`OpenAiBuilder::base_url`] at
 //! the server's `/v1` URL.
@@ -15,16 +20,19 @@
 //! - `temperature`, `top_p`, `max_output_tokens` (`max_completion_tokens`
 //!   for OpenAI itself, `max_tokens` for other servers), `stop_sequences`, `seed` and the JSON response settings
 //!   (`response_format`) map directly. `top_k` is sent as `top_k`, which
-//!   OpenAI itself rejects but several local servers accept. Thinking
-//!   settings have no standard field and are rejected: set the server's own
-//!   field (e.g. `reasoning_effort`) in `extra_body`.
+//!   OpenAI itself rejects but several local servers accept.
+//! - `thinking_level` is sent as `reasoning_effort`. The other thinking
+//!   settings have no common field and are rejected: set the server's own
+//!   field in `extra_body`.
 //! - Streaming asks for usage with `stream_options.include_usage`.
 //! - `reasoning_content` in responses (DeepSeek, vLLM, Ollama) becomes thought
 //!   parts.
 //!
 //! Requests that fail in passing are retried ([`OpenAiBuilder::retry`]).
 //!
-//! Not supported yet: the Responses API and audio output.
+//! Not supported yet: audio output.
+
+mod responses;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,6 +49,8 @@ use super::{FinishReason, LlmRequest, LlmResponse, LlmResponseStream, Model, Usa
 use crate::retry::RetryPolicy;
 use crate::types::{Content, FunctionCall, Part, PartData, Role};
 use crate::{Error, Result};
+
+pub use responses::OpenAiResponses;
 
 const PROVIDER: &str = "openai";
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -83,6 +93,10 @@ impl OpenAi {
     /// A client for `model` that reads the key from `OPENAI_API_KEY` and, if
     /// set, the base URL from `OPENAI_BASE_URL`.
     pub fn from_env(model: impl Into<String>) -> Result<Self> {
+        Self::builder_from_env(model)?.build()
+    }
+
+    fn builder_from_env(model: impl Into<String>) -> Result<OpenAiBuilder> {
         let key = std::env::var("OPENAI_API_KEY")
             .ok()
             .filter(|k| !k.trim().is_empty())
@@ -94,7 +108,7 @@ impl OpenAi {
         {
             b = b.base_url(url);
         }
-        b.build()
+        Ok(b)
     }
 
     /// A builder for a client for `model`.
@@ -111,7 +125,7 @@ impl OpenAi {
     }
 }
 
-/// Builds an [`OpenAi`] client.
+/// Builds an [`OpenAi`] or [`OpenAiResponses`] client.
 #[derive(Debug)]
 pub struct OpenAiBuilder {
     model: String,
@@ -170,22 +184,35 @@ impl OpenAiBuilder {
         self
     }
 
-    /// Builds the client. Fails if the model name is empty.
+    /// Builds a client for the chat completions API. Fails if the model name
+    /// is empty.
     pub fn build(self) -> Result<OpenAi> {
+        Ok(OpenAi {
+            inner: self.build_inner()?,
+        })
+    }
+
+    /// Builds a client for the Responses API. Fails if the model name is
+    /// empty.
+    pub fn build_responses(self) -> Result<OpenAiResponses> {
+        Ok(OpenAiResponses {
+            inner: self.build_inner()?,
+        })
+    }
+
+    fn build_inner(self) -> Result<Arc<Inner>> {
         let model = self.model.trim().to_owned();
         if model.is_empty() {
             return Err(Error::InvalidArgument("the model name is empty".into()));
         }
-        Ok(OpenAi {
-            inner: Arc::new(Inner {
-                model,
-                api_key: self.api_key.filter(|k| !k.0.trim().is_empty()),
-                base_url: self.base_url.trim_end_matches('/').to_owned(),
-                headers: self.headers,
-                http: Http::new(self.http, self.timeout, self.retry, api_error)?,
-                max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
-            }),
-        })
+        Ok(Arc::new(Inner {
+            model,
+            api_key: self.api_key.filter(|k| !k.0.trim().is_empty()),
+            base_url: self.base_url.trim_end_matches('/').to_owned(),
+            headers: self.headers,
+            http: Http::new(self.http, self.timeout, self.retry, api_error)?,
+            max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
+        }))
     }
 }
 
@@ -240,11 +267,15 @@ impl Inner {
 
     async fn send(&self, req: &LlmRequest) -> Result<reqwest::Response> {
         let model = req.model.as_deref().unwrap_or(&self.model);
-        let body = serde_json::to_vec(&request_body(model, req, self.max_tokens_field())?)?;
+        let body = request_body(model, req, self.max_tokens_field())?;
+        self.post("/chat/completions", &body).await
+    }
+
+    async fn post(&self, path: &str, body: &Value) -> Result<reqwest::Response> {
         let mut request = self
             .http
-            .post(format!("{}/chat/completions", self.base_url))
-            .body(body);
+            .post(format!("{}{path}", self.base_url))
+            .body(serde_json::to_vec(body)?);
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(&key.0);
         }
@@ -353,10 +384,15 @@ fn request_body(model: &str, req: &LlmRequest, max_tokens_field: &str) -> Result
     } else if c.response_mime_type.as_deref() == Some("application/json") {
         put("response_format", json!({"type": "json_object"}));
     }
-    if c.thinking_config.is_some() {
-        return Err(Error::InvalidArgument(
-            "OpenAI-compatible APIs have no standard thinking settings; set the server's field (e.g. reasoning_effort) in extra_body".into(),
-        ));
+    if let Some(thinking) = &c.thinking_config {
+        if thinking.thinking_budget.is_some() || thinking.include_thoughts == Some(true) {
+            return Err(Error::InvalidArgument(
+                "chat completions have no common field for a thinking budget or for thoughts; set the server's own in extra_body".into(),
+            ));
+        }
+        if let Some(level) = &thinking.thinking_level {
+            put("reasoning_effort", json!(level.to_ascii_lowercase()));
+        }
     }
     if req.stream {
         put("stream", json!(true));

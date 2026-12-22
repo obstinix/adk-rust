@@ -23,18 +23,24 @@ Messages API:
   requires).
 - Thought parts that carry a signature are sent back as `thinking` blocks,
   so thinking survives tool use; thought parts without one are dropped.
-- Images (JPEG, PNG, GIF, WebP) and PDFs in inline data are sent base64
-  encoded; other inline data and file URIs are rejected.
+  A `redacted_thinking` block becomes an empty thought part that is sent
+  back the same way.
+- Images (JPEG, PNG, GIF, WebP) and PDFs are sent base64 encoded, or by
+  URL for file data; other types are rejected.
 - `max_output_tokens` sets `max_tokens`, defaulting to 16 000 (64 000
   when streaming); `stop_sequences` maps directly; a JSON response schema
-  becomes `output_config.format`; `include_thoughts` asks for adaptive
-  thinking with summarized thoughts.
-- `temperature`, `top_p`, `top_k`, `seed`, a thinking budget or level, and a JSON
+  becomes `output_config.format`, rewritten to the subset the API enforces
+  (the rest moves into descriptions); `thinking_level` sets
+  `output_config.effort`; `include_thoughts` asks for adaptive thinking
+  with summarized thoughts.
+- `temperature`, `top_p`, `top_k`, `seed`, a thinking budget, and a JSON
   MIME type without a schema are rejected: current Claude models do not
-  accept them. Other API fields can be set through `extra_body`.
+  accept them.
+- Other API fields can be set through `extra_body`: `cache_control` turns
+  on prompt caching for the whole request, for example.
 
-Not supported yet: prompt caching controls, citations, server tools, and
-`redacted_thinking` blocks (dropped from responses).
+Not supported yet: cache breakpoints on single blocks, citations and
+server tools.
 
 **Guides:** [Claude](../../models/claude.md)
 

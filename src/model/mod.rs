@@ -37,6 +37,25 @@ pub use crate::retry::RetryPolicy;
 use crate::Result;
 use crate::types::{Content, JsonObject, Role};
 
+/// What a part's `thought_signature` starts with when a client keeps state of
+/// its own there: an item of the OpenAI Responses API, or a block of the
+/// Claude API. Clients of other providers must leave it out, since a provider
+/// refuses a signature that is not its own.
+#[cfg(any(feature = "gemini", feature = "openai", feature = "anthropic"))]
+#[allow(dead_code, reason = "each client uses the ones it can meet")]
+mod state {
+    use crate::types::Part;
+
+    pub(super) const OPENAI: &[u8] = b"{\"openai\":";
+    pub(super) const CLAUDE: &[u8] = b"{\"anthropic\":";
+
+    /// Whether `part` carries the state that starts with `marker`.
+    pub(super) fn is(part: &Part, marker: &[u8]) -> bool {
+        let signature = part.thought_signature.as_deref();
+        signature.is_some_and(|s| s.starts_with(marker))
+    }
+}
+
 /// The stream returned by [`Model::generate`].
 pub type LlmResponseStream = BoxStream<'static, Result<LlmResponse>>;
 

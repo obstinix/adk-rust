@@ -137,7 +137,7 @@ nav:
       - Models:
           - models/index.md
           - Gemini and Vertex AI: models/gemini.md
-          - OpenAI-compatible: models/openai.md
+          - OpenAI and compatible: models/openai.md
           - Anthropic Claude: models/claude.md
           - Custom models: models/custom.md
   - Run:

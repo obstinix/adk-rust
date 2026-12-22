@@ -224,6 +224,182 @@ mod openai {
     }
 }
 
+#[cfg(feature = "openai")]
+mod responses {
+    use super::*;
+    use adkit::model::RetryPolicy;
+    use adkit::model::openai::OpenAi;
+
+    fn model(server: &MockServer) -> Arc<dyn Model> {
+        let retry = RetryPolicy::new()
+            .max_attempts(3)
+            .initial_delay(std::time::Duration::from_millis(1));
+        Arc::new(
+            OpenAi::builder("gpt-test")
+                .api_key("sk-test")
+                .base_url(format!("{}/v1", server.uri()))
+                .retry(retry)
+                .build_responses()
+                .unwrap(),
+        )
+    }
+
+    fn response(output: Value) -> Value {
+        json!({
+            "id": "resp_1", "object": "response", "status": "completed", "model": "gpt-test-1",
+            "output": output,
+            "usage": {"input_tokens": 9, "output_tokens": 3, "total_tokens": 12}
+        })
+    }
+
+    fn call_items() -> Value {
+        json!([
+            {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAA"},
+            {"type": "function_call", "id": "fc_1", "call_id": "call_1", "status": "completed",
+             "name": "get_weather", "arguments": "{\"city\":\"Oslo\"}"}
+        ])
+    }
+
+    fn answer_items() -> Value {
+        json!([{"type": "message", "id": "msg_1", "status": "completed", "role": "assistant",
+                "phase": "final_answer",
+                "content": [{"type": "output_text", "text": "3°C in Oslo.", "annotations": []}]}])
+    }
+
+    /// Answers the first request with a call, and one with its result with
+    /// the answer.
+    async fn serve(call: ResponseTemplate, answer: ResponseTemplate) -> MockServer {
+        let server = MockServer::start().await;
+        let request = || Mock::given(method("POST")).and(path("/v1/responses"));
+        request()
+            .and(body_string_contains("function_call_output"))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        request()
+            .respond_with(call)
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    /// The second request repeats the model's items unchanged, then the
+    /// tool's result.
+    async fn assert_history(server: &MockServer) {
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0].headers.get("authorization").unwrap(),
+            "Bearer sk-test"
+        );
+        let second: Value = serde_json::from_slice(&requests[1].body).unwrap();
+        assert_eq!(second["store"], false);
+        assert_eq!(second["instructions"], "Answer briefly.");
+        let input = second["input"].as_array().unwrap();
+        assert_eq!(input[1..3], *call_items().as_array().unwrap());
+        assert_eq!(input[3]["type"], "function_call_output");
+        assert_eq!(input[3]["call_id"], "call_1");
+        assert_eq!(
+            serde_json::from_str::<Value>(input[3]["output"].as_str().unwrap()).unwrap(),
+            json!({"city": "Oslo", "temp_c": 3})
+        );
+    }
+
+    #[tokio::test]
+    async fn agent_loop() {
+        let json = |items| ResponseTemplate::new(200).set_body_json(response(items));
+        let server = serve(json(call_items()), json(answer_items())).await;
+        let (answer, _) = run_weather_agent(model(&server), false).await;
+        assert_eq!(answer, "3°C in Oslo.");
+        assert_history(&server).await;
+    }
+
+    #[tokio::test]
+    async fn agent_loop_streaming() {
+        let event = |name: &'static str, mut body: Value| {
+            body["type"] = json!(name);
+            (name, body)
+        };
+        let completed = |items| event("response.completed", json!({"response": response(items)}));
+        let delta = |text: &str| {
+            event(
+                "response.output_text.delta",
+                json!({"output_index": 0, "content_index": 0, "delta": text}),
+            )
+        };
+        let server = serve(
+            sse(&[
+                event(
+                    "response.created",
+                    json!({"response": {"status": "in_progress"}}),
+                ),
+                event(
+                    "response.function_call_arguments.delta",
+                    json!({"output_index": 1, "delta": "{\"city\":"}),
+                ),
+                completed(call_items()),
+            ]),
+            sse(&[delta("3°C "), delta("in Oslo."), completed(answer_items())]),
+        )
+        .await;
+        let (answer, events) = run_weather_agent(model(&server), true).await;
+        assert_eq!(answer, "3°C in Oslo.");
+        assert_partials_then_final(&events, "3°C in Oslo.");
+        assert_history(&server).await;
+    }
+
+    async fn first(server: &MockServer) -> adkit::Result<adkit::model::LlmResponse> {
+        let request = LlmRequest::new([Content::user("hi")]);
+        model(server).generate(request).next().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_is_retried_but_an_empty_account_is_not() {
+        for (code, requests) in [("rate_limit_exceeded", 3), ("credit_balance_exhausted", 1)] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+                    "error": {"message": "no", "type": "x", "code": code}
+                })))
+                .mount(&server)
+                .await;
+            match first(&server).await {
+                Err(Error::Api {
+                    status: 429,
+                    code: got,
+                    ..
+                }) => {
+                    assert_eq!(got.as_deref(), Some(code));
+                }
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(
+                server.received_requests().await.unwrap().len(),
+                requests,
+                "{code}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retry_can_succeed() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(503).set_body_json(json!({
+                "error": {"message": "busy", "code": "server_is_overloaded"}
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(response(answer_items())))
+            .mount(&server)
+            .await;
+        assert_eq!(first(&server).await.unwrap().text_content(), "3°C in Oslo.");
+    }
+}
+
 #[cfg(feature = "anthropic")]
 mod anthropic {
     use super::*;
@@ -266,6 +442,7 @@ mod anthropic {
             .respond_with(ResponseTemplate::new(200).set_body_json(message(
                 json!([
                     {"type": "thinking", "thinking": "Need the weather.", "signature": "sig-abc"},
+                    {"type": "redacted_thinking", "data": "opaque"},
                     {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Oslo"}}
                 ]),
                 "tool_use",
@@ -289,6 +466,7 @@ mod anthropic {
             second["messages"][1]["content"],
             json!([
                 {"type": "thinking", "thinking": "Need the weather.", "signature": "sig-abc"},
+                {"type": "redacted_thinking", "data": "opaque"},
                 {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Oslo"}}
             ])
         );

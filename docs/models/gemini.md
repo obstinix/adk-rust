@@ -58,4 +58,13 @@ The `us` and `eu` multi-regions have endpoints of their own, which you set with
 - Function declarations are sent as `parametersJsonSchema`, as ADK Go does.
 - Thought parts are returned when `thinking_config.include_thoughts` is set.
 
-Not supported yet: context caching and streamed function-call arguments.
+- Thought signatures are stored with the events and sent back, as Gemini 3
+  requires for tool calls. State that belongs to another provider is left out,
+  so a session can move to Gemini between turns. Not in the middle of one:
+  Gemini 3 refuses a call without its own signature in the current turn.
+- To use a context cache you created, set `cachedContent` in `extra_body`.
+
+adkit calls `generateContent`, which Google supports in full while it
+recommends its newer Interactions API for new projects. The Interactions API,
+Google's built-in tools and streamed function-call arguments are not
+supported.

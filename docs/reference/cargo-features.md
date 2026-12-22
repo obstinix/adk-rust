@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `gemini` (default) | `model::Gemini` | `reqwest` | 1.85 |
 | `vertex` | `Gemini::vertex_from_env`, Application Default Credentials | `google-cloud-auth` | 1.93 |
-| `openai` | `model::openai::OpenAi` | `reqwest` | 1.85 |
+| `openai` | `model::openai::{OpenAiResponses, OpenAi}` | `reqwest` | 1.85 |
 | `anthropic` | `model::anthropic::Claude` | Anthropic's `anthropic` SDK | 1.94.1 |
 | `mcp` | `mcp::McpToolset` (stdio and streamable HTTP) | `rmcp`, `tokio` | 1.88 |
 | `sqlite` | `session::SqlSessionService` for SQLite | `sqlx`, `tokio` | 1.94 |

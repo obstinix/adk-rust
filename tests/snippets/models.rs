@@ -31,7 +31,21 @@ pub mod gemini {
 
 #[cfg(feature = "openai")]
 pub mod openai {
-    use adkit::model::openai::OpenAi;
+    use adkit::model::openai::{OpenAi, OpenAiResponses};
+
+    fn responses() -> adkit::Result<()> {
+        // --8<-- [start:openai-responses]
+        // Reads OPENAI_API_KEY.
+        let gpt = OpenAiResponses::from_env("gpt-6-luna")?;
+        // With options:
+        let gpt_with_header = OpenAi::builder("gpt-6-luna")
+            .api_key(std::env::var("OPENAI_API_KEY").unwrap_or_default())
+            .header("OpenAI-Project", "proj_...")
+            .build_responses()?;
+        // --8<-- [end:openai-responses]
+        let _ = (gpt, gpt_with_header);
+        Ok(())
+    }
 
     fn openai() -> adkit::Result<()> {
         // --8<-- [start:openai]
@@ -54,34 +68,35 @@ pub mod openai {
 
 #[cfg(all(feature = "openai", feature = "testing"))]
 pub mod openai_tools {
+    use adkit::model::ThinkingConfig;
     use adkit::prelude::*;
-    use serde_json::json;
 
     // --8<-- [start:openai-tools]
-    /// An agent whose tools work on OpenAI's reasoning models.
+    /// An agent whose tools work on OpenAI's reasoning models over chat
+    /// completions.
     fn with_tools(model: impl Model, tool: FunctionTool) -> adkit::Result<LlmAgent> {
+        let mut thinking = ThinkingConfig::default();
+        thinking.thinking_level = Some("none".into());
+        let mut config = GenerateConfig::default();
+        config.thinking_config = Some(thinking);
         LlmAgent::builder("assistant")
             .model(model)
             .tool(tool)
-            .before_model(|_ctx, mut request| async move {
-                request
-                    .extra_body
-                    .insert("reasoning_effort".into(), json!("none"));
-                Ok(BeforeModel::Continue(request))
-            })
+            .generate_config(config)
             .build()
     }
     // --8<-- [end:openai-tools]
 
     #[tokio::test]
-    async fn the_field_reaches_the_request() -> adkit::Result<()> {
+    async fn the_level_reaches_the_request() -> adkit::Result<()> {
         let model = adkit::testing::MockModel::new("m").reply_text("ok");
         let tool = FunctionTool::new("t", "A tool.", |_: serde_json::Value, _ctx| async move {
             Ok("done")
         })?;
         let runner = Runner::builder("app", with_tools(model.clone(), tool)?).build()?;
         runner.ask("u", "s", "hi").await?;
-        assert_eq!(model.requests()[0].extra_body["reasoning_effort"], "none");
+        let sent = model.requests()[0].config.thinking_config.clone().unwrap();
+        assert_eq!(sent.thinking_level.as_deref(), Some("none"));
         Ok(())
     }
 }
@@ -191,6 +206,58 @@ pub mod custom_streaming {
                 (true, "there".into()),
                 (false, "Hello there".to_string())
             ]
+        );
+        Ok(())
+    }
+}
+
+pub mod thinking {
+    use adkit::model::ThinkingConfig;
+    use adkit::prelude::*;
+    use serde_json::json;
+
+    // --8<-- [start:thinking]
+    fn planner(model: impl Model) -> adkit::Result<LlmAgent> {
+        let mut thinking = ThinkingConfig::default();
+        thinking.thinking_level = Some("high".into()); // how much to reason
+        thinking.include_thoughts = Some(true); // return a summary of it
+        let mut config = GenerateConfig::default();
+        config.thinking_config = Some(thinking);
+        LlmAgent::builder("planner")
+            .model(model)
+            .generate_config(config)
+            .build()
+    }
+    // --8<-- [end:thinking]
+
+    // --8<-- [start:prompt-caching]
+    /// Lets Claude reuse the unchanged start of the conversation.
+    fn cached(model: impl Model) -> adkit::Result<LlmAgent> {
+        LlmAgent::builder("assistant")
+            .model(model)
+            .before_model(|_ctx, mut request| async move {
+                request
+                    .extra_body
+                    .insert("cache_control".into(), json!({"type": "ephemeral"}));
+                Ok(BeforeModel::Continue(request))
+            })
+            .build()
+    }
+    // --8<-- [end:prompt-caching]
+
+    #[tokio::test]
+    async fn they_reach_the_model() -> adkit::Result<()> {
+        let model = adkit::testing::MockModel::new("m")
+            .reply_text("a")
+            .reply_text("b");
+        for agent in [planner(model.clone())?, cached(model.clone())?] {
+            let runner = Runner::builder("app", agent).build()?;
+            runner.ask("u", "s", "hi").await?;
+        }
+        assert!(model.requests()[0].config.thinking_config.is_some());
+        assert_eq!(
+            model.requests()[1].extra_body["cache_control"]["type"],
+            "ephemeral"
         );
         Ok(())
     }

@@ -8,6 +8,11 @@ Releases are made by a maintainer, by hand. Nothing publishes automatically.
    [versioning policy](https://obstinix.github.io/adk-rust/reference/#versions): before 1.0, a breaking change
    bumps the minor version.
 
+   Run the **Live providers** workflow, or `tests/live.rs` with keys of your
+   own, and bring the table under
+   [Tested against the real services](https://obstinix.github.io/adk-rust/reference/compatibility/#tested-against-the-real-services)
+   up to date with what passed.
+
 2. **Prepare the release commit.**
    - Set `version` in `Cargo.toml`.
    - In `CHANGELOG.md`, give the release's section its date

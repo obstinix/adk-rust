@@ -174,7 +174,8 @@ Wraps an application error. Accepts any error type, or a message:
 Whether the same request may succeed later: the provider was
 overloaded or failed (HTTP 408, 429, 500, 502, 503, 504 or 529), the
 connection broke, or time ran out. A [`Node`](#Error.Node) error is
-transient when its cause is.
+transient when its cause is. An OpenAI account that is out of credit
+or over a spend limit also answers 429, which is not transient.
 
 ```rust
 use adkit::Error;

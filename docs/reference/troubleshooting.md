@@ -46,9 +46,13 @@ error prints Rust's debug form instead, such as
 : The model name is wrong or not available to your key or region.
 
 **`openai API error (HTTP 400 ...)` that names `reasoning_effort`**
-: OpenAI's reasoning models take tools only with `reasoning_effort` set to
-  `none`; see [tools on OpenAI's own
-  models](../models/openai.md#tools-on-openais-own-models).
+: Over chat completions, OpenAI's reasoning models take tools only without
+  reasoning. Use [`OpenAiResponses`](../models/openai.md#openais-models), or
+  set the [level to `none`](../models/openai.md#openais-models-on-this-api).
+
+**`openai API error (HTTP 429, ...)` with `insufficient_quota`, `credit_balance_exhausted` or a spend limit**
+: The account has no credit left or reached a limit. Waiting does not help, so
+  adkit does not retry it.
 
 **`gemini API error (HTTP 429 ...)`**
 : Rate limited, and [retries](../models/index.md#retries) did not help or the
