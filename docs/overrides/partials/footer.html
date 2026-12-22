@@ -1,4 +1,4 @@
-{#- Material's footer partial (9.7.0) with its own legal and credits part. -#}
+{#- Material's footer partial (9.7.0) with its own legal line. -#}
 <footer class="md-footer">
   {% if "navigation.footer" in features %}
     {% if page.previous_page or page.next_page %}
@@ -45,17 +45,10 @@
   {% endif %}
   <div class="md-footer-meta md-typeset">
     <div class="foot md-grid">
-      <div class="foot__top">
-        <div class="foot__legal">
-          <p class="foot__name">© 2026 obstinix and adkit contributors</p>
-          <p>ADK-Rust is licensed under the <a href="https://github.com/obstinix/adk-rust/blob/main/LICENSE">Apache License 2.0</a>. This is an independent project and is not developed, maintained, or endorsed by Google.</p>
-        </div>
-        {% include "partials/social.html" %}
-      </div>
-      <div class="foot__credits">
-        <p>Rust logo © Rust Foundation, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted.</p>
-        <p>Documentation powered by <a href="https://squidfunk.github.io/mkdocs-material/">Material for MkDocs</a>.</p>
-      </div>
+      <p class="foot__name">© 2026 obstinix and ADK-Rust contributors.</p>
+      {% include "partials/social.html" %}
+      <p class="foot__legal">ADK-Rust is licensed under the <a href="https://github.com/obstinix/adk-rust/blob/main/LICENSE">Apache License 2.0</a>. This is an independent project and is not developed, maintained, or endorsed by Google.</p>
+      <p class="foot__credits"><span>Rust logo © Rust Foundation, licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Adapted.</span> <span>Documentation powered by <a href="https://squidfunk.github.io/mkdocs-material/">Material for MkDocs</a>.</span></p>
     </div>
   </div>
 </footer>
